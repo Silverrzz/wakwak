@@ -212,7 +212,8 @@ params! {
 
     se_beta:       i32 => 126;
     se_depth_lerp: i32 => 528;
-    se_dext:       i32 => 61;
+    se_dext:       i32 => 30;
+    se_text:       i32 => 100;
 
     mp_see_threshold:       i32 => -28;
     mp_qs_see_threshold:    i32 => 9;
