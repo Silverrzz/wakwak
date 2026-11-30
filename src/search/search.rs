@@ -693,7 +693,8 @@ fn search<Node: NodeType>(
 
             let mut score = -Score::INFINITE;
             if !Node::PV || legal_moves > 1 {
-                let lmr = if depth >= 3 && searched_moves > 1 + i32::from(Node::ROOT) && is_quiet {
+                let lmr_threshold = 1 + i32::from(Node::ROOT) + i32::from(Node::PV);
+                let lmr = if depth >= 3 && searched_moves > lmr_threshold && is_quiet {
                     let mut r = base_reduction;
                     r += Params::lmr_pv() * !Node::PV as i32;
                     r += Params::lmr_imp() * !improving as i32;
