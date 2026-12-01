@@ -277,6 +277,8 @@ params! {
     noisy_mp_duck_scale:  i32 => 146;
 
     duck_count_hist_scale: i32 => 32;
+
+    qs_best_score_beta_lerp: i32 => 512;
 }
 
 impl Params {

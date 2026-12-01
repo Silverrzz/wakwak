@@ -1069,6 +1069,10 @@ fn qsearch<Node: NodeType>(
 
     thread.move_stack.pop_ply();
 
+    if !best_score.is_mate() && best_score >= beta {
+        best_score = Score(Params::lerp(beta.0, best_score.0, Params::asp_beta_lerp()));
+    }
+
     shared
         .tt
         .insert(pos.board().hash(), best_move, best_score, 0, ply, bound);
