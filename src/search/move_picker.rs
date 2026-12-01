@@ -32,13 +32,19 @@ impl MoveStack {
     pub fn add_moves<F: MoveFilter>(
         &mut self,
         board: &Board,
-        neutral_ducks: Bitboard,
-        prune_neutral_ducks: bool,
         history: &History,
+        picker: &MovePicker,
+        indices: ContIndices,
     ) -> usize {
         let start = self.start[self.ply - 1];
         let old_len = self.stack.len();
 
+        let neutral_ducks = picker.neutral_ducks;
+        let prune_neutral_ducks = if F::NOISY {
+            picker.prune_noisy_neutrals
+        } else {
+            picker.prune_quiet_neutrals
+        };
         board.gen_moves::<F, _>(|mut moves| {
             if prune_neutral_ducks
                 && let Some(duck) = (moves.duck & neutral_ducks).iter().max_by_key(|&duck| {
@@ -47,7 +53,32 @@ impl MoveStack {
             {
                 moves.duck &= !neutral_ducks | duck;
             }
-            self.stack.extend(moves.iter().map(|w| ScoredMove(w, 0)));
+            if moves.is_empty() {
+                return Abort::No;
+            }
+            // All duck placements share the same piece move and piece history.
+            // Score that move once, before expanding its duck placements.
+            let mv = Move::new(moves.src, moves.dest, moves.duck.next(), moves.flag);
+            let piece_score = if F::NOISY {
+                mvv(board, mv) * 8
+                    + history.noisy(board, mv) * Params::noisy_mp_noisy_scale() / 1024
+            } else {
+                Params::quiet_mp_piece_history(history, board, picker.threats, indices, mv)
+            };
+            self.stack.extend(moves.iter().map(|mv| {
+                let score = if picker.tt_move == Some(mv) {
+                    0
+                } else if F::NOISY {
+                    piece_score + history.duck(board, mv) * Params::noisy_mp_duck_scale() / 1024
+                } else {
+                    (piece_score
+                        + history.duck(board, mv) * Params::quiet_mp_duck_scale()
+                        + history.quiet_duck(board, mv) * Params::quiet_mp_quiet_duck_scale())
+                        / 1024
+                        - Params::mp_quiet_neutral_malus() * neutral_ducks.has(mv.duck()) as i32
+                };
+                ScoredMove(mv, score)
+            }));
             Abort::No
         });
 
@@ -208,13 +239,9 @@ impl MovePicker {
         }
 
         if self.stage == Stage::GenerateNoisies {
-            let start = thread.move_stack.add_moves::<Noisy>(
-                board,
-                self.neutral_ducks,
-                self.prune_noisy_neutrals,
-                &thread.history,
-            );
-            self.score_noisies(board, thread, start);
+            thread
+                .move_stack
+                .add_moves::<Noisy>(board, &thread.history, self, indices);
             self.stage = Stage::YieldGoodNoisies;
         }
 
@@ -232,13 +259,10 @@ impl MovePicker {
                 self.sorted_end = self.bad_noisy_count;
                 self.cursor = 0;
             } else {
-                let start = thread.move_stack.add_moves::<Quiet>(
-                    board,
-                    self.neutral_ducks,
-                    self.prune_quiet_neutrals,
-                    &thread.history,
-                );
-                self.score_quiets(board, thread, indices, start);
+                let start =
+                    thread
+                        .move_stack
+                        .add_moves::<Quiet>(board, &thread.history, self, indices);
                 self.stage = Stage::YieldQuiets;
                 self.sort_start = start;
                 self.sorted_end = start;
@@ -325,63 +349,6 @@ impl MovePicker {
             }
             remaining[..batch].sort_unstable_by_key(|m| Reverse(m.1));
             self.sorted_end = self.cursor + batch;
-        }
-    }
-
-    #[inline]
-    fn score_noisies(&self, board: &Board, thread: &mut ThreadData, start: usize) {
-        let history = thread.history.as_ref();
-        let moves = thread.move_stack.get_mut();
-        let mut piece_move = None;
-        let mut piece_score = 0;
-
-        for scored in moves[start..].iter_mut() {
-            let mv = scored.0;
-            if self.tt_move == Some(mv) {
-                continue;
-            }
-
-            let key = (mv.src(), mv.dest(), mv.flag());
-            if piece_move != Some(key) {
-                piece_move = Some(key);
-                piece_score = mvv(board, mv) * 8
-                    + history.noisy(board, mv) * Params::noisy_mp_noisy_scale() / 1024;
-            }
-            scored.1 = piece_score + history.duck(board, mv) * Params::noisy_mp_duck_scale() / 1024;
-        }
-    }
-
-    #[inline]
-    fn score_quiets(
-        &self,
-        board: &Board,
-        thread: &mut ThreadData,
-        indices: ContIndices,
-        start: usize,
-    ) {
-        let history = thread.history.as_ref();
-        let moves = thread.move_stack.get_mut();
-        let mut piece_move = None;
-        let mut piece_score = 0;
-
-        for scored in moves[start..].iter_mut() {
-            let mv = scored.0;
-            if self.tt_move == Some(mv) {
-                continue;
-            }
-            let key = (mv.src(), mv.dest(), mv.flag());
-            if piece_move != Some(key) {
-                piece_move = Some(key);
-                piece_score =
-                    Params::quiet_mp_piece_history(history, board, self.threats, indices, mv);
-            }
-            let is_neutral = self.neutral_ducks.has(mv.duck());
-
-            scored.1 = (piece_score
-                + history.duck(board, mv) * Params::quiet_mp_duck_scale()
-                + history.quiet_duck(board, mv) * Params::quiet_mp_quiet_duck_scale())
-                / 1024
-                - Params::mp_quiet_neutral_malus() * is_neutral as i32;
         }
     }
 }
