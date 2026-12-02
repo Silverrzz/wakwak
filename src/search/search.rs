@@ -659,7 +659,9 @@ fn search<Node: NodeType>(
                 ext = 1;
 
                 if !Node::PV && s_score + Params::se_dext() < s_beta {
-                    ext = 2 + i32::from(is_quiet && s_score + Params::se_text() < s_beta);
+                    ext = 2
+                        + i32::from(is_quiet && s_score + Params::se_text() < s_beta)
+                        + i32::from(is_quiet && s_score + Params::se_qext() < s_beta);
                 }
             } else if entry.score >= beta {
                 ext = -1;
