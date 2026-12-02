@@ -559,8 +559,7 @@ fn search<Node: NodeType>(
             quiet moves.
             */
             let fp_history = Params::fp_history(thread, pos, threats, cont_indices, mv);
-            if !king_attacked
-                && is_quiet
+            if is_quiet
                 && lmr_depth <= 8
                 && static_eval + Params::fp_margin(lmr_depth, fp_history) <= alpha
             {
@@ -571,7 +570,8 @@ fn search<Node: NodeType>(
             /*
             History Pruning (HP): Prune quiet moves with terrible history scores
             */
-            if is_quiet
+            if !king_attacked
+                && is_quiet
                 && Params::quiet_hp_history(thread, pos, threats, cont_indices, mv)
                     < Params::quiet_hp_margin(depth)
             {
