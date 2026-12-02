@@ -595,9 +595,8 @@ fn search<Node: NodeType>(
             a given chess move, we can be reasonably confident they're not gonna
             get much better, so we can skip the rest of them.
             */
-            if !king_attacked
-                && move_counts[src][dest]
-                    >= Params::mcp_threshold(lmr_depth, is_quiet, improving, duck_history) as u8
+            if move_counts[src][dest]
+                >= Params::mcp_threshold(lmr_depth, is_quiet, improving, duck_history) as u8
             {
                 continue;
             }
@@ -606,7 +605,8 @@ fn search<Node: NodeType>(
             Unique Duck Pruning (UDP) After we have encountered enough duck placements, we can be
             reasonably confident that no future duck will improve our position, so we skip it.
              */
-            if is_quiet
+            if !king_attacked
+                && is_quiet
                 && duck_counts[duck] == 0
                 && unique_ducks > Params::udp_threshold(depth, duck_history)
             {
