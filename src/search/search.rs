@@ -605,8 +605,7 @@ fn search<Node: NodeType>(
             Unique Duck Pruning (UDP) After we have encountered enough duck placements, we can be
             reasonably confident that no future duck will improve our position, so we skip it.
              */
-            if !king_attacked
-                && is_quiet
+            if is_quiet
                 && duck_counts[duck] == 0
                 && unique_ducks > Params::udp_threshold(depth, duck_history)
             {
@@ -617,7 +616,8 @@ fn search<Node: NodeType>(
             Unique Move Pruning (UMP) After a certain number of unique moves (ignoring ducks), we can
             apply pruning similar to LMP in normal chess, to skip late quiet moves
              */
-            if is_quiet
+            if !king_attacked
+                && is_quiet
                 && move_counts[src][dest] == 0
                 && unique_moves > Params::ump_threshold(depth)
             {
