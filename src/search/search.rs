@@ -583,8 +583,7 @@ fn search<Node: NodeType>(
             given duck move, we can be reasonably confident that any move containing
             that duck won't be much better, so we can skip the rest of them
             */
-            if !king_attacked
-                && !Node::PV
+            if !Node::PV
                 && is_quiet
                 && duck_counts[duck] as i32 >= Params::dcp_threshold(depth, improving, duck_history)
             {
@@ -596,8 +595,9 @@ fn search<Node: NodeType>(
             a given chess move, we can be reasonably confident they're not gonna
             get much better, so we can skip the rest of them.
             */
-            if move_counts[src][dest]
-                >= Params::mcp_threshold(lmr_depth, is_quiet, improving, duck_history) as u8
+            if !king_attacked
+                && move_counts[src][dest]
+                    >= Params::mcp_threshold(lmr_depth, is_quiet, improving, duck_history) as u8
             {
                 continue;
             }
