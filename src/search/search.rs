@@ -383,6 +383,9 @@ fn search<Node: NodeType>(
     thread.stack[ply].static_eval = Some(static_eval);
     thread.stack[ply].reduction = 0;
 
+    let threats = pos.board().threats(!pos.board().stm());
+    let king_attacked = threats.has(pos.board().king(pos.board().stm()));
+
     if !Node::PV && skip_move.is_none() {
         /*
         Hindsight Extension:
@@ -403,7 +406,8 @@ fn search<Node: NodeType>(
         so high that even a pessimistic estimate is still above beta, we can
         be reasonably confident that a further search will also fail high.
         */
-        if depth <= 8
+        if !king_attacked
+            && depth <= 8
             && estimated_score - Params::rfp_margin(depth, corr, improving) >= beta
             && !estimated_score.is_win()
             && !beta.is_loss()
@@ -496,7 +500,6 @@ fn search<Node: NodeType>(
     let mut searched_moves = 0;
     let mut failed_quiets = Vec::new();
     let mut failed_noisies = Vec::new();
-    let threats = pos.board().threats(!pos.board().stm());
     let neutral_ducks = pos.board().neutral_ducks();
     let prune_neutrals = !Node::PV && depth <= 8 && !alpha.is_mate() && !beta.is_mate();
     let mut move_picker = MovePicker::new(
