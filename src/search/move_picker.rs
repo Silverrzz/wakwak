@@ -16,6 +16,11 @@ pub struct MoveStack {
 
 impl MoveStack {
     #[inline]
+    pub fn is_full(&self) -> bool {
+        self.ply >= MAX_PLY
+    }
+
+    #[inline]
     pub fn push_ply(&mut self) {
         debug_assert!(
             self.ply < MAX_PLY,
