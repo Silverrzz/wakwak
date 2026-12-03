@@ -593,7 +593,13 @@ fn search<Node: NodeType>(
             if !king_attacked
                 && !Node::PV
                 && is_quiet
-                && duck_counts[duck] as i32 >= Params::dcp_threshold(depth, improving, duck_history)
+                && duck_counts[duck] as i32
+                    >= Params::dcp_threshold(
+                        depth,
+                        improving,
+                        duck_history,
+                        thread.history.duck_count(pos.board(), mv),
+                    )
             {
                 continue;
             }
