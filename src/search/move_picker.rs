@@ -6,11 +6,13 @@ use crate::search::{History, MAX_PLY, Params, ThreadData};
 use crate::util::Abort;
 use std::cmp::Reverse;
 
+const MAX_MOVE_STACK_PLY: usize = 2 * MAX_PLY;
+
 pub struct ScoredMove(Move, i32);
 
 pub struct MoveStack {
     stack: Vec<ScoredMove>,
-    start: [usize; MAX_PLY + 1],
+    start: [usize; MAX_MOVE_STACK_PLY + 1],
     ply: usize,
 }
 
@@ -18,8 +20,8 @@ impl MoveStack {
     #[inline]
     pub fn push_ply(&mut self) {
         debug_assert!(
-            self.ply < MAX_PLY,
-            "MoveStack::push(): Attempted to push on ply `MAX_PLY`"
+            self.ply < MAX_MOVE_STACK_PLY,
+            "MoveStack::push(): Move stack capacity exceeded"
         );
 
         // self.stack.truncate(self.start[self.ply]);
@@ -102,7 +104,7 @@ impl Default for MoveStack {
     fn default() -> Self {
         Self {
             stack: Vec::new(),
-            start: [0; MAX_PLY + 1],
+            start: [0; MAX_MOVE_STACK_PLY + 1],
             ply: 0,
         }
     }

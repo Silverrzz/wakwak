@@ -302,6 +302,13 @@ fn search<Node: NodeType>(
         }
     }
 
+    if ply >= MAX_PLY {
+        return adjust_eval(
+            pos.eval(),
+            thread.history.corr(pos.board(), ContCorrIndices::new(pos)),
+        );
+    }
+
     /*
     Transposition Table Cutoffs (TT Cutoffs): If we've already searched this position
     and the stored result indicates that its value is outside the window, we can return
@@ -583,9 +590,16 @@ fn search<Node: NodeType>(
             given duck move, we can be reasonably confident that any move containing
             that duck won't be much better, so we can skip the rest of them
             */
-            if !Node::PV
+            if !king_attacked
+                && !Node::PV
                 && is_quiet
-                && duck_counts[duck] as i32 >= Params::dcp_threshold(depth, improving, duck_history)
+                && duck_counts[duck] as i32
+                    >= Params::dcp_threshold(
+                        depth,
+                        improving,
+                        duck_history,
+                        thread.history.duck_count(pos.board(), mv),
+                    )
             {
                 continue;
             }
@@ -908,7 +922,7 @@ fn qsearch<Node: NodeType>(
         return Score::ZERO;
     }
 
-    debug_assert!(ply > 0 && ply < MAX_PLY);
+    debug_assert!(ply > 0 && ply <= MAX_PLY);
     debug_assert!(-Score::INFINITE <= alpha && alpha < beta && beta <= Score::INFINITE);
     debug_assert!(Node::PV || alpha == beta - 1);
 
