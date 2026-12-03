@@ -302,6 +302,13 @@ fn search<Node: NodeType>(
         }
     }
 
+    if ply >= MAX_PLY {
+        return adjust_eval(
+            pos.eval(),
+            thread.history.corr(pos.board(), ContCorrIndices::new(pos)),
+        );
+    }
+
     /*
     Transposition Table Cutoffs (TT Cutoffs): If we've already searched this position
     and the stored result indicates that its value is outside the window, we can return
@@ -908,7 +915,7 @@ fn qsearch<Node: NodeType>(
         return Score::ZERO;
     }
 
-    debug_assert!(ply > 0 && ply < MAX_PLY);
+    debug_assert!(ply > 0 && ply <= MAX_PLY);
     debug_assert!(-Score::INFINITE <= alpha && alpha < beta && beta <= Score::INFINITE);
     debug_assert!(Node::PV || alpha == beta - 1);
 
