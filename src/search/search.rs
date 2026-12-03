@@ -268,19 +268,6 @@ fn search<Node: NodeType>(
         thread.stack[ply].pv.clear();
     }
 
-    if ply >= MAX_PLY || thread.move_stack.is_full() {
-        if pos.board().try_king(pos.board().stm()).is_none() {
-            return Score::mated(ply);
-        }
-        if pos.board().hmc() >= 100 || (!Node::ROOT && pos.repetition(ply)) {
-            return Score::draw(ply, thread.nodes.local(), thread.contempt);
-        }
-        return adjust_eval(
-            pos.eval(),
-            thread.history.corr(pos.board(), ContCorrIndices::new(pos)),
-        );
-    }
-
     if depth <= 0 {
         return qsearch::<Node>(pos, thread, shared, alpha, beta, ply);
     }
@@ -313,6 +300,13 @@ fn search<Node: NodeType>(
                 return alpha;
             }
         }
+    }
+
+    if ply >= MAX_PLY {
+        return adjust_eval(
+            pos.eval(),
+            thread.history.corr(pos.board(), ContCorrIndices::new(pos)),
+        );
     }
 
     /*
@@ -951,7 +945,7 @@ fn qsearch<Node: NodeType>(
         }
     }
 
-    if ply >= MAX_PLY || thread.move_stack.is_full() {
+    if ply >= MAX_PLY {
         return adjust_eval(
             pos.eval(),
             thread.history.corr(pos.board(), ContCorrIndices::new(pos)),
