@@ -579,7 +579,7 @@ fn search<Node: NodeType>(
             */
             if is_quiet
                 && Params::quiet_hp_history(thread, pos, threats, cont_indices, mv)
-                    < Params::quiet_hp_margin(depth)
+                    < Params::quiet_hp_margin(lmr_depth)
             {
                 move_picker.skip_quiets();
                 continue;
