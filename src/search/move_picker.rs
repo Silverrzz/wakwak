@@ -36,6 +36,7 @@ impl MoveStack {
         board: &Board,
         neutral_ducks: Bitboard,
         prune_neutral_ducks: bool,
+        safe_ducks_only: bool,
         history: &History,
         mut score: impl FnMut(DuckMoves, &mut Vec<ScoredMove>),
     ) -> usize {
@@ -43,6 +44,9 @@ impl MoveStack {
         let old_len = self.stack.len();
 
         board.gen_moves::<F, _>(|mut moves| {
+            if safe_ducks_only && let Some(mv) = moves.iter().next() {
+                moves.duck &= board.king_capture_blocks_after(mv);
+            }
             if prune_neutral_ducks
                 && let Some(duck) = (moves.duck & neutral_ducks).iter().max_by_key(|&duck| {
                     history.duck(board, Move::new(moves.src, moves.dest, duck, moves.flag))
@@ -207,6 +211,7 @@ impl MovePicker {
             self.stage = Stage::GenerateNoisies;
             if let Some(mv) = self.tt_move
                 && board.is_legal(mv)
+                && (!self.skip_bad_noisies || board.king_capture_blocks_after(mv).has(mv.duck()))
             {
                 return Some(mv);
             }
@@ -217,6 +222,7 @@ impl MovePicker {
                 board,
                 self.neutral_ducks,
                 self.prune_noisy_neutrals,
+                self.skip_bad_noisies,
                 &thread.history,
                 |moves, stack| self.score_noisies(board, &thread.history, moves, stack),
             );
@@ -241,6 +247,7 @@ impl MovePicker {
                     board,
                     self.neutral_ducks,
                     self.prune_quiet_neutrals,
+                    false,
                     &thread.history,
                     |moves, stack| self.score_quiets(board, &thread.history, indices, moves, stack),
                 );
