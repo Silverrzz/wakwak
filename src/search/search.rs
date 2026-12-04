@@ -680,7 +680,7 @@ fn search<Node: NodeType>(
                         + i32::from(is_quiet && s_score + Params::se_text() < s_beta)
                         + i32::from(is_quiet && s_score + Params::se_qext() < s_beta);
                 }
-            } else if entry.score >= beta {
+            } else if entry.score >= beta || entry.score <= alpha {
                 ext = -1;
             }
         }
