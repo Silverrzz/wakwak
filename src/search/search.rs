@@ -568,7 +568,7 @@ fn search<Node: NodeType>(
             let fp_history = Params::fp_history(thread, pos, threats, cont_indices, mv);
             if is_quiet
                 && lmr_depth <= 8
-                && static_eval + Params::fp_margin(lmr_depth, fp_history) <= alpha
+                && static_eval + Params::fp_margin(lmr_depth, fp_history, king_attacked) <= alpha
             {
                 move_picker.skip_quiets();
                 continue;

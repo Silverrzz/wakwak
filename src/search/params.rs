@@ -248,16 +248,17 @@ params! {
     lmr_corr:        i32 => 3018;
     lmr_duck_count:  i32 => 1024;
 
-    fp_base:             i32 => 99;
-    fp_scale:            i32 => 93;
-    fp_hist_offset:      i32 => 3956;
-    fp_hist_div:         i32 => 61;
-    fp_hist_min:         i32 => -419;
-    fp_hist_max:         i32 => 359;
-    fp_hist_quiet_scale: i32 => 1087;
-    fp_hist_duck_scale:  i32 => 1125;
-    fp_hist_cont1_scale: i32 => 980;
-    fp_hist_cont2_scale: i32 => 1110;
+    fp_base:                     i32 => 99;
+    fp_scale:                    i32 => 93;
+    fp_hist_offset:              i32 => 3956;
+    fp_hist_div:                 i32 => 61;
+    fp_hist_min:                 i32 => -419;
+    fp_hist_max:                 i32 => 359;
+    fp_hist_quiet_scale:         i32 => 1087;
+    fp_hist_duck_scale:          i32 => 1125;
+    fp_hist_cont1_scale:         i32 => 980;
+    fp_hist_cont2_scale:         i32 => 1110;
+    fp_hist_king_attacked_scale: i32 => 100;
 
     noisy_lmr_noisy_scale: i32 => 136;
     noisy_lmr_duck_scale:  i32 => 109;
@@ -676,7 +677,7 @@ impl Params {
     }
 
     #[inline]
-    pub fn fp_margin(depth: i32, history: i32) -> i32 {
+    pub fn fp_margin(depth: i32, history: i32, king_attacked: bool) -> i32 {
         Self::fp_base()
             + Self::fp_scale() * depth
             + Self::history_adjustment(
@@ -686,6 +687,7 @@ impl Params {
                 Self::fp_hist_min(),
                 Self::fp_hist_max(),
             )
+            + Self::fp_hist_king_attacked_scale() * king_attacked as i32
     }
 
     #[inline]
