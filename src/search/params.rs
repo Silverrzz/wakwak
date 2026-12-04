@@ -277,6 +277,7 @@ params! {
 
     noisy_mp_noisy_scale: i32 => 144;
     noisy_mp_duck_scale:  i32 => 146;
+    qs_refutation_bonus: i32 => 256;
 
     duck_count_hist_scale: i32 => 32;
 

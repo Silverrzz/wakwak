@@ -7,6 +7,8 @@ pub mod noisy;
 pub mod pawn;
 pub mod quiet;
 pub mod quiet_duck;
+mod refutation;
+use refutation::RefutationHistory;
 
 use crate::board::Board;
 use crate::common::{Bitboard, Move, Square};
@@ -30,6 +32,7 @@ pub const MAJOR_CORR_SIZE: usize = 16384;
 pub const NONPAWN_CORR_SIZE: usize = 16384;
 
 pub struct History {
+    refutation: RefutationHistory,
     quiet: QuietHistory,
     noisy: NoisyHistory,
     pawn: PawnHistory<PAWN_HIST_SIZE>,

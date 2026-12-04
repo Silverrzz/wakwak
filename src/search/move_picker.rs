@@ -344,14 +344,18 @@ impl MovePicker {
         let mv = Move::new(moves.src, moves.dest, moves.duck.next(), moves.flag);
         let piece_score =
             mvv(board, mv) * 8 + history.noisy(board, mv) * Params::noisy_mp_noisy_scale() / 1024;
+        let blocks = history.refutation_blocks(board, mv, self.skip_bad_noisies);
 
         stack.extend(moves.iter().map(|mv| {
             if self.tt_move == Some(mv) {
                 return ScoredMove(mv, 0);
             }
 
-            let score =
-                piece_score + history.duck(board, mv) * Params::noisy_mp_duck_scale() / 1024;
+            let duck_history = history.duck(board, mv);
+            let blocks_refutation = blocks.has(mv.duck()) as i32;
+            let score = piece_score
+                + duck_history * Params::noisy_mp_duck_scale() / 1024
+                + blocks_refutation * Params::qs_refutation_bonus();
             ScoredMove(mv, score)
         }));
     }

@@ -13,6 +13,7 @@ use std::time::Duration;
 #[derive(Debug, Clone, Default)]
 pub struct SearchStack {
     pv: PrincipalVariation,
+    qsearch_cutoff: bool,
     raw_eval: Option<Score>,
     static_eval: Option<Score>,
     skip_move: Option<Move>,
@@ -927,6 +928,7 @@ fn qsearch<Node: NodeType>(
 
     thread.nodes.inc();
     thread.stack[ply].mv = None;
+    thread.stack[ply].qsearch_cutoff = false;
     thread.sel_depth = thread.sel_depth.max(ply);
     if Node::PV {
         thread.stack[ply].pv.clear();
@@ -1064,6 +1066,9 @@ fn qsearch<Node: NodeType>(
         if let Some(reply) = thread.stack[ply + 1].mv {
             let refuted = !(between(reply.src(), reply.dest()) | reply.dest() | reply.duck());
             duck_refutations[dest] |= refuted;
+            if thread.stack[ply + 1].qsearch_cutoff {
+                thread.history.update_refutation(pos.board(), mv, reply);
+            }
         }
 
         if score > best_score {
@@ -1081,6 +1086,7 @@ fn qsearch<Node: NodeType>(
 
             if score >= beta {
                 bound = Bound::Lower;
+                thread.stack[ply].qsearch_cutoff = true;
                 break;
             }
         }
