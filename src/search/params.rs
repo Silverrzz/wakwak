@@ -216,6 +216,9 @@ params! {
     se_dext:       i32 => 30;
     se_text:       i32 => 100;
     se_qext:       i32 => 150;
+    se_dext_pv:    i32 => 100;
+    se_text_pv:    i32 => 100;
+    se_qext_pv:    i32 => 100;
 
     mp_see_threshold:       i32 => -28;
     mp_qs_see_threshold:    i32 => 9;
@@ -536,6 +539,21 @@ impl Params {
             Piece::Queen => Self::see_queen(),
             Piece::King => 20000,
         }
+    }
+
+    #[inline]
+    pub const fn dext_margin(pv_node: bool) -> i32 {
+        Self::se_dext() + Self::se_dext_pv() * (pv_node as i32)
+    }
+
+    #[inline]
+    pub const fn text_margin(pv_node: bool) -> i32 {
+        Self::se_text() + Self::se_text_pv() * (pv_node as i32)
+    }
+
+    #[inline]
+    pub const fn qext_margin(pv_node: bool) -> i32 {
+        Self::se_qext() + Self::se_qext_pv() * (pv_node as i32)
     }
 
     #[inline]
