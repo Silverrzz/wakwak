@@ -345,6 +345,8 @@ impl MovePicker {
         let piece_score =
             mvv(board, mv) * 8 + history.noisy(board, mv) * Params::noisy_mp_noisy_scale() / 1024;
 
+        let start = stack.len();
+        let mut top = i32::MIN;
         stack.extend(moves.iter().map(|mv| {
             if self.tt_move == Some(mv) {
                 return ScoredMove(mv, 0);
@@ -352,8 +354,34 @@ impl MovePicker {
 
             let score =
                 piece_score + history.duck(board, mv) * Params::noisy_mp_duck_scale() / 1024;
+            top = top.max(score);
             ScoredMove(mv, score)
         }));
+
+        if self.skip_bad_noisies && moves.len() > 1 && moves.dest != board.king(!board.stm()) {
+            let mut child = *board;
+            child.make_move(mv);
+            let checking = moves.duck & !child.king_capture_blocks(child.stm());
+            if checking.is_empty() {
+                return;
+            }
+            let preferred = checking & child.king_capture_blocks(board.stm());
+            if preferred.is_empty()
+                || preferred == moves.duck
+                || self
+                    .tt_move
+                    .is_some_and(|tt| moves.has(tt) && preferred.has(tt.duck()))
+            {
+                return;
+            }
+            if let Some(best) = stack[start..]
+                .iter_mut()
+                .filter(|m| preferred.has(m.0.duck()))
+                .max_by_key(|m| m.1)
+            {
+                best.1 = top + 1;
+            }
+        }
     }
 
     #[inline]
