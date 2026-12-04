@@ -996,7 +996,7 @@ fn qsearch<Node: NodeType>(
 
     let mut move_counts: [[u8; Square::COUNT]; Square::COUNT] = [[0; Square::COUNT]; Square::COUNT];
     let mut duck_counts: [u8; Square::COUNT] = [0; Square::COUNT];
-    let mut duck_refutations = [Bitboard::EMPTY; Square::COUNT];
+    let mut duck_refutations = [(None, Bitboard::EMPTY); Square::COUNT];
     let mut duck_safety = [(None, Bitboard::FULL); Square::COUNT];
     let threats = pos.board().threats(!pos.board().stm());
     let neutral_ducks = pos.board().neutral_ducks();
@@ -1019,7 +1019,8 @@ fn qsearch<Node: NodeType>(
         let (src, dest, duck) = (mv.src(), mv.dest(), mv.duck());
 
         // Duck Refutations
-        if duck_refutations[dest].has(mv.duck()) {
+        let piece_move = Some((src, mv.flag()));
+        if duck_refutations[dest].0 == piece_move && duck_refutations[dest].1.has(duck) {
             continue;
         }
 
@@ -1063,7 +1064,11 @@ fn qsearch<Node: NodeType>(
         // Duck Refutations
         if let Some(reply) = thread.stack[ply + 1].mv {
             let refuted = !(between(reply.src(), reply.dest()) | reply.dest() | reply.duck());
-            duck_refutations[dest] |= refuted;
+            if duck_refutations[dest].0 == piece_move {
+                duck_refutations[dest].1 |= refuted;
+            } else {
+                duck_refutations[dest] = (piece_move, refuted);
+            }
         }
 
         if score > best_score {
