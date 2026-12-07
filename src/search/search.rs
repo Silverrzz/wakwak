@@ -547,7 +547,13 @@ fn search<Node: NodeType>(
             Params::noisy_lmr_history(thread, pos, mv)
         };
 
-        let duck_history = thread.history.duck(pos.board(), mv);
+        let duck_history = thread.history.duck(pos.board(), mv)
+            + if is_quiet {
+                thread.history.quiet_duck(pos.board(), mv)
+            } else {
+                0
+            };
+
         legal_moves += 1;
 
         let is_nonmated = best_score.is_some_and(|s: Score| !s.is_loss());
