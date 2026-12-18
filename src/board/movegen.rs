@@ -1,7 +1,7 @@
 use crate::abort_if;
 use crate::board::{Board, CastlingDirection, bishop_attacks, rook_attacks};
 use crate::common::{
-    Bitboard, DuckMoves, MoveFlag, North, NorthEast, NorthWest, Piece, Rank, South, SouthEast,
+    Bitboard, Move, MoveFlag, North, NorthEast, NorthWest, Piece, Rank, South, SouthEast,
     SouthWest, Square, between, king_attacks, knight_attacks,
 };
 use crate::util::Abort;
@@ -31,18 +31,55 @@ impl MoveFilter for Quiet {
 }
 
 impl Board {
-    pub fn gen_all_moves<V: FnMut(DuckMoves) -> Abort>(&self, visitor: V) -> Abort {
+    pub fn gen_all_moves<V: FnMut(Move) -> Abort>(&self, visitor: V) -> Abort {
         self.gen_moves::<All, _>(visitor)
     }
 
     #[inline]
-    pub fn gen_moves<F: MoveFilter, V: FnMut(DuckMoves) -> Abort>(&self, mut visitor: V) -> Abort {
+    pub fn gen_moves<F: MoveFilter, V: FnMut(Move) -> Abort>(&self, mut visitor: V) -> Abort {
+        let king = self.king(self.stm);
+        let mut candidates = 0;
+        let mut safety = None;
+        let mut legal_visitor = |mv: Move| {
+            // Captures and early-exit visitors rarely amortise a pin scan.
+            let needs_check = if !F::QUIET || candidates == 0 {
+                true
+            } else {
+                let (in_check, pinned) = *safety.get_or_insert_with(|| {
+                    let ours = self.colors(self.stm);
+                    let occupied = self.occupied() & !ours;
+                    let pinners = (bishop_attacks(occupied, king, self.slider_tag)
+                        & self.colored_diag_sliders(!self.stm))
+                        | (rook_attacks(occupied, king, self.slider_tag)
+                            & self.colored_orth_sliders(!self.stm));
+                    let mut pinned = Bitboard::EMPTY;
+                    for pinner in pinners {
+                        let blockers = between(king, pinner) & ours;
+                        if blockers.popcnt() == 1 {
+                            pinned |= blockers;
+                        }
+                    }
+                    (self.in_check(), pinned)
+                });
+                in_check
+                    || mv.src() == king
+                    || pinned.has(mv.src())
+                    || mv.flag() == MoveFlag::EnPassant
+            };
+            candidates += 1;
+            if !needs_check || self.legal_after(mv) {
+                visitor(mv)
+            } else {
+                Abort::No
+            }
+        };
+        let visitor = &mut legal_visitor;
         let valid_dest = self.valid_dest::<F>();
 
-        abort_if!(self.gen_pawn_moves::<F, _>(&mut visitor));
-        abort_if!(self.gen_knight_moves(valid_dest, &mut visitor));
-        abort_if!(self.gen_slider_moves(valid_dest, &mut visitor));
-        abort_if!(self.gen_king_moves::<F, _>(valid_dest, &mut visitor));
+        abort_if!(self.gen_pawn_moves::<F, _>(visitor));
+        abort_if!(self.gen_knight_moves(valid_dest, visitor));
+        abort_if!(self.gen_slider_moves(valid_dest, visitor));
+        abort_if!(self.gen_king_moves::<F, _>(valid_dest, visitor));
 
         Abort::No
     }
@@ -50,16 +87,16 @@ impl Board {
     #[inline]
     fn valid_dest<F: MoveFilter>(&self) -> Bitboard {
         if F::NOISY && F::QUIET {
-            !self.colors(self.stm) & !self.duck.map_or(Bitboard::EMPTY, Square::bitboard)
+            !self.colors(self.stm) & !self.colored_pieces(!self.stm, Piece::King)
         } else if F::NOISY {
-            self.colors(!self.stm)
+            self.colors(!self.stm) & !self.pieces(Piece::King)
         } else {
             !self.occupied()
         }
     }
 
     #[inline]
-    pub fn any_moves<V: FnMut(DuckMoves) -> bool>(&self, mut visitor: V) -> bool {
+    pub fn any_moves<V: FnMut(Move) -> bool>(&self, mut visitor: V) -> bool {
         self.gen_all_moves(|moves| {
             if visitor(moves) {
                 Abort::Yes
@@ -70,10 +107,7 @@ impl Board {
     }
 
     #[inline]
-    fn gen_pawn_moves<F: MoveFilter, V: FnMut(DuckMoves) -> Abort>(
-        &self,
-        visitor: &mut V,
-    ) -> Abort {
+    fn gen_pawn_moves<F: MoveFilter, V: FnMut(Move) -> Abort>(&self, visitor: &mut V) -> Abort {
         let empty = !self.occupied();
         let pawns = self.colored_pieces(self.stm, Piece::Pawn);
         let promo_rank = Rank::Eighth.relative_to(self.stm);
@@ -98,17 +132,10 @@ impl Board {
                     MoveFlag::PromotionBishop,
                     MoveFlag::PromotionKnight,
                 ] {
-                    abort_if!(visitor(
-                        DuckMoves::new(src, dest, flag, empty ^ src ^ dest,)
-                    ));
+                    abort_if!(visitor(Move::new(src, dest, flag)));
                 }
             } else {
-                abort_if!(visitor(DuckMoves::new(
-                    src,
-                    dest,
-                    MoveFlag::Normal,
-                    empty ^ src ^ dest,
-                )));
+                abort_if!(visitor(Move::new(src, dest, MoveFlag::Normal)));
             }
         }
 
@@ -121,18 +148,13 @@ impl Board {
             //Pawn Double Pushes
             for dest in second_step {
                 let src = dest.offset_dir::<South>(2 * self.stm.signum() as isize);
-                abort_if!(visitor(DuckMoves::new(
-                    src,
-                    dest,
-                    MoveFlag::DoublePush,
-                    empty ^ src ^ dest,
-                )));
+                abort_if!(visitor(Move::new(src, dest, MoveFlag::DoublePush)));
             }
         }
 
         if F::NOISY {
             //Pawn Captures Left
-            let their_pieces = self.colors(!self.stm);
+            let their_pieces = self.colors(!self.stm) & !self.pieces(Piece::King);
             for dest in their_pieces & pawns.shift::<NorthWest>(self.stm.signum()) {
                 let src = dest.offset_dir::<SouthEast>(self.stm.signum() as isize);
 
@@ -144,20 +166,10 @@ impl Board {
                         MoveFlag::CapturePromotionBishop,
                         MoveFlag::CapturePromotionKnight,
                     ] {
-                        abort_if!(visitor(DuckMoves::new(
-                            src,
-                            dest,
-                            flag,
-                            (empty ^ src) & !dest,
-                        )));
+                        abort_if!(visitor(Move::new(src, dest, flag)));
                     }
                 } else {
-                    abort_if!(visitor(DuckMoves::new(
-                        src,
-                        dest,
-                        MoveFlag::Capture,
-                        (empty ^ src) & !dest,
-                    )));
+                    abort_if!(visitor(Move::new(src, dest, MoveFlag::Capture)));
                 }
             }
 
@@ -173,20 +185,10 @@ impl Board {
                         MoveFlag::CapturePromotionBishop,
                         MoveFlag::CapturePromotionKnight,
                     ] {
-                        abort_if!(visitor(DuckMoves::new(
-                            src,
-                            dest,
-                            flag,
-                            (empty ^ src) & !dest,
-                        )));
+                        abort_if!(visitor(Move::new(src, dest, flag)));
                     }
                 } else {
-                    abort_if!(visitor(DuckMoves::new(
-                        src,
-                        dest,
-                        MoveFlag::Capture,
-                        (empty ^ src) & !dest,
-                    )));
+                    abort_if!(visitor(Move::new(src, dest, MoveFlag::Capture)));
                 }
             }
 
@@ -194,16 +196,10 @@ impl Board {
             if let Some(en_passant) = self.en_passant() {
                 let file = en_passant.file();
                 let dest = Square::new(file, Rank::Sixth.relative_to(self.stm));
-                let victim = Square::new(file, Rank::Fifth.relative_to(self.stm));
 
                 // `calc_en_passant` already calculated all the legal en pheasants
                 for src in en_passant.attackers(self.stm) {
-                    abort_if!(visitor(DuckMoves::new(
-                        src,
-                        dest,
-                        MoveFlag::EnPassant,
-                        empty ^ src ^ dest ^ victim,
-                    )));
+                    abort_if!(visitor(Move::new(src, dest, MoveFlag::EnPassant)));
                 }
             }
         }
@@ -212,13 +208,12 @@ impl Board {
     }
 
     #[inline]
-    pub fn gen_knight_moves<V: FnMut(DuckMoves) -> Abort>(
+    pub fn gen_knight_moves<V: FnMut(Move) -> Abort>(
         &self,
         valid_dest: Bitboard,
         visitor: &mut V,
     ) -> Abort {
         let knights = self.colored_pieces(self.stm, Piece::Knight);
-        let empty = !self.occupied();
 
         for src in knights {
             for dest in valid_dest & knight_attacks(src) {
@@ -228,12 +223,7 @@ impl Board {
                     MoveFlag::Normal
                 };
 
-                abort_if!(visitor(DuckMoves::new(
-                    src,
-                    dest,
-                    flag,
-                    (empty ^ src) & !dest,
-                )));
+                abort_if!(visitor(Move::new(src, dest, flag)));
             }
         }
 
@@ -241,12 +231,12 @@ impl Board {
     }
 
     #[inline]
-    pub fn gen_slider_moves<V: FnMut(DuckMoves) -> Abort>(
+    pub fn gen_slider_moves<V: FnMut(Move) -> Abort>(
         &self,
         valid_dest: Bitboard,
         visitor: &mut V,
     ) -> Abort {
-        let (empty, blockers) = (!self.occupied(), self.occupied());
+        let blockers = self.occupied();
         let diag = self.colored_diag_sliders(self.stm);
         let orth = self.colored_orth_sliders(self.stm);
 
@@ -258,12 +248,7 @@ impl Board {
                     MoveFlag::Normal
                 };
 
-                abort_if!(visitor(DuckMoves::new(
-                    src,
-                    dest,
-                    flag,
-                    (empty ^ src) & !dest,
-                )));
+                abort_if!(visitor(Move::new(src, dest, flag)));
             }
         }
 
@@ -275,12 +260,7 @@ impl Board {
                     MoveFlag::Normal
                 };
 
-                abort_if!(visitor(DuckMoves::new(
-                    src,
-                    dest,
-                    flag,
-                    (empty ^ src) & !dest,
-                )));
+                abort_if!(visitor(Move::new(src, dest, flag)));
             }
         }
 
@@ -288,13 +268,12 @@ impl Board {
     }
 
     #[inline]
-    pub fn gen_king_moves<F: MoveFilter, V: FnMut(DuckMoves) -> Abort>(
+    pub fn gen_king_moves<F: MoveFilter, V: FnMut(Move) -> Abort>(
         &self,
         valid_dest: Bitboard,
         visitor: &mut V,
     ) -> Abort {
         let king = self.king(self.stm);
-        let empty = !self.occupied();
 
         for dest in valid_dest & king_attacks(king) {
             let flag = if self.piece_on(dest).is_some() {
@@ -303,12 +282,7 @@ impl Board {
                 MoveFlag::Normal
             };
 
-            abort_if!(visitor(DuckMoves::new(
-                king,
-                dest,
-                flag,
-                (empty ^ king) & !dest,
-            )));
+            abort_if!(visitor(Move::new(king, dest, flag)));
         }
 
         // Castling
@@ -324,13 +298,12 @@ impl Board {
                         | between(rook_src, rook_dest)
                         | king_dest
                         | rook_dest;
-                    let mut blockers = self.occupied() ^ king ^ rook_src;
+                    let blockers = self.occupied() ^ king ^ rook_src;
 
                     if (blockers & must_be_empty).is_empty() {
-                        blockers = blockers ^ king_dest ^ rook_dest;
                         let flag = MoveFlag::new_castling(dir);
 
-                        abort_if!(visitor(DuckMoves::new(king, rook_src, flag, !blockers,)));
+                        abort_if!(visitor(Move::new(king, rook_src, flag)));
                     }
                 }
             }
@@ -343,101 +316,25 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use crate::board::Board;
-    use crate::util::Abort;
 
     #[test]
-    fn pawn_attack() {
-        const EXPECTED_RESULT: usize = 8 * (64 - 6) + 2 * (64 - 5);
-        let board = Board::from_fen("8/3k4/8/2p*p3/3P4/8/3K4/8 w - - 0 1")
-            .expect("board couldnt parse fen string");
-        board.display(true);
-
-        let mut len = 0;
-        board.gen_all_moves(|moves| {
-            len += moves.len();
-            Abort::No
-        });
-
-        assert_eq!(len, EXPECTED_RESULT);
-    }
-
-    #[test]
-    fn knight_corners() {
-        const EXPECTED_RESULT: usize = 13 * (64 - 7);
-        let board = Board::from_fen("N3k2N/8/8/4*3/8/8/8/N3K2N w - - 0 1")
-            .expect("board couldnt parse fen string");
-        board.display(true);
-
-        let mut len = 0;
-        board.gen_all_moves(|moves| {
-            len += moves.len();
-            Abort::No
-        });
-
-        assert_eq!(len, EXPECTED_RESULT);
-    }
-
-    #[test]
-    fn knight_captures_and_blockers() {
-        const EXPECTED_RESULT: usize = 20 * (64 - 7) + 2 * (64 - 6);
-        let board = Board::from_fen("7k/7n/4*3/1r3R2/3N4/8/8/K7 w - - 0 1")
-            .expect("board couldnt parse fen string");
-        board.display(true);
-
-        let mut len = 0;
-        board.gen_all_moves(|moves| {
-            len += moves.len();
-            Abort::No
-        });
-
-        assert_eq!(len, EXPECTED_RESULT);
-    }
-
-    #[test]
-    fn king_empty() {
-        const EXPECTED_RESULT: usize = 8 * (64 - 3);
-        let board = Board::from_fen("8/4K3/8/4*3/8/8/4k3/8 b - - 0 1")
-            .expect("board couldnt parse fen string");
-        board.display(true);
-
-        let mut len = 0;
-        board.gen_all_moves(|moves| {
-            len += moves.len();
-            Abort::No
-        });
-
-        assert_eq!(len, EXPECTED_RESULT);
-    }
-
-    #[test]
-    fn king_capture() {
-        const EXPECTED_RESULT: usize = 8 * (64 - 10);
-        let board = Board::from_fen("7*/8/8/3PPP2/3PkP2/3PPP2/8/K7 b - - 0 1")
-            .expect("board couldnt parse fen string");
-        board.display(true);
-
-        let mut len = 0;
-        board.gen_all_moves(|moves| {
-            len += moves.len();
-            Abort::No
-        });
-
-        assert_eq!(len, EXPECTED_RESULT);
-    }
-
-    #[test]
-    fn king_castling() {
-        const EXPECTED_RESULT: usize = 23 * (64 - 7) + (64 - 6);
-        let board = Board::from_fen("8/1k6/8/8/3*4/6n1/8/R1n1K2R w KQ - 0 1")
-            .expect("board couldnt parse fen string");
-        board.display(true);
-
-        let mut len = 0;
-        board.gen_all_moves(|moves| {
-            len += moves.len();
-            Abort::No
-        });
-
-        assert_eq!(len, EXPECTED_RESULT);
+    fn standard_perft() {
+        for (fen, expected) in [
+            (
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                [20, 400, 8902],
+            ),
+            (
+                "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+                [48, 2039, 97862],
+            ),
+            ("8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1", [14, 191, 2812]),
+        ] {
+            let board = Board::from_fen(fen).unwrap();
+            for (depth, nodes) in expected.into_iter().enumerate() {
+                assert_eq!(board.perft::<true>(depth as u8 + 1), nodes, "{fen}");
+                assert_eq!(board.perft::<false>(depth as u8 + 1), nodes, "{fen}");
+            }
+        }
     }
 }

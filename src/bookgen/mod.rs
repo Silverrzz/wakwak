@@ -8,7 +8,7 @@ use crate::board::{Board, SplitMix64};
 use crate::common::{Move, Piece};
 use crate::engine::EngineOptions;
 use crate::search::{Bound, RootMove, Searcher};
-use config::{Config, Grouping, Policy, Range};
+use config::{Config, Policy};
 use source::{Candidate, Input};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -91,36 +91,17 @@ fn choose<T: Copy>(rng: &mut SplitMix64, choices: &[(T, f64)]) -> Option<T> {
     choices.last().map(|&(value, _)| value)
 }
 
-fn choose_random(board: &Board, grouping: Grouping, rng: &mut SplitMix64) -> Option<Move> {
-    let mut groups = Vec::new();
-    board.gen_all_moves(|moves| {
-        if moves.is_nonempty() && board.piece_on(moves.dest) != Some(Piece::King) {
-            groups.push(moves);
-        }
+fn choose_random(board: &Board, rng: &mut SplitMix64) -> Option<Move> {
+    let mut moves = Vec::new();
+    board.gen_all_moves(|mv| {
+        moves.push(mv);
         crate::util::Abort::No
     });
-    let weights: Vec<_> = groups
-        .iter()
-        .enumerate()
-        .map(|(index, moves)| {
-            (
-                index,
-                if grouping == Grouping::Piece {
-                    1.0
-                } else {
-                    moves.len() as f64
-                },
-            )
-        })
-        .collect();
-    let moves = &groups[choose(rng, &weights)?];
-    moves.iter().nth(
-        Range {
-            min: 0,
-            max: moves.len() - 1,
-        }
-        .sample(rng),
-    )
+    if moves.is_empty() {
+        None
+    } else {
+        Some(moves[(rng.next() % moves.len() as u64) as usize])
+    }
 }
 
 fn walk(
@@ -137,7 +118,7 @@ fn walk(
         let use_random = config.policy == Policy::Random
             || (config.policy == Policy::Mixed && random(rng) < config.random_probability);
         let mv = if use_random {
-            choose_random(candidate.position.board(), config.duck_sampling, rng)?
+            choose_random(candidate.position.board(), rng)?
         } else {
             let analysis = analyze(searcher, &candidate, config.nodes, config.multipv, stopped)?;
             let best = analysis.cp(0)?;

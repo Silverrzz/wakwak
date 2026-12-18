@@ -1,26 +1,20 @@
 pub mod cont;
 pub mod cont_corr;
 pub mod corr;
-pub mod duck;
-pub mod duck_count;
 pub mod noisy;
 pub mod pawn;
 pub mod quiet;
-pub mod quiet_duck;
 
 use crate::board::Board;
-use crate::common::{Bitboard, Move, Square};
+use crate::common::{Bitboard, File, Move};
 use crate::score::Score;
 use crate::search::Params;
-use crate::search::duck_count::DuckCountHistory;
 pub use cont::*;
 pub use cont_corr::*;
 pub use corr::*;
-pub use duck::*;
 pub use noisy::*;
 pub use pawn::*;
 pub use quiet::*;
-pub use quiet_duck::*;
 
 pub const MAX_HISTORY: i32 = 16384;
 pub const PAWN_HIST_SIZE: usize = 4096;
@@ -33,9 +27,6 @@ pub struct History {
     quiet: QuietHistory,
     noisy: NoisyHistory,
     pawn: PawnHistory<PAWN_HIST_SIZE>,
-    quiet_duck: QuietDuckHistory,
-    duck: DuckHistory,
-    duck_count: DuckCountHistory,
     cont_odd: ContHistory,
     cont_even: ContHistory,
     pawn_corr: CorrHistory<PAWN_CORR_SIZE>,
@@ -81,47 +72,33 @@ impl History {
         indices: ContIndices,
         depth: i32,
         best_move: Move,
-        duck_counts: &[u8; 64],
         failed_quiets: &[Move],
         failed_noisies: &[Move],
     ) {
-        let mut noisies = [Bitboard::EMPTY; Square::COUNT];
         if best_move.flag().is_noisy() {
-            noisies[best_move.src()] |= best_move.dest();
             self.update_noisy::<true>(board, depth, best_move);
         } else {
-            let mut quiets = [Bitboard::EMPTY; Square::COUNT];
-            quiets[best_move.src()] |= best_move.dest();
             self.update_quiet::<true>(board, threats, indices, depth, best_move);
 
-            // Only give malus to failed quiets when best move is quiet
+            // Only give malus to failed quiets when best move is quiet.
             for &quiet in failed_quiets {
-                if !quiets[quiet.src()].has(quiet.dest()) {
-                    quiets[quiet.src()] |= quiet.dest();
-                    self.update_quiet::<false>(board, threats, indices, depth, quiet);
-                }
+                self.update_quiet::<false>(board, threats, indices, depth, quiet);
             }
         }
 
-        self.duck_count
-            .update(board, depth, best_move, duck_counts[best_move.duck()]);
-
-        // Always give malus to failed noisies
+        // Promotions can still share a source and destination; penalise them once.
+        let mut promotions = [Bitboard::EMPTY; File::COUNT];
+        if best_move.flag().is_promotion() {
+            promotions[best_move.src().file() as usize] |= best_move.dest();
+        }
         for &noisy in failed_noisies {
-            if !noisies[noisy.src()].has(noisy.dest()) {
-                noisies[noisy.src()] |= noisy.dest();
-                self.update_noisy::<false>(board, depth, noisy);
+            if noisy.flag().is_promotion() {
+                if promotions[noisy.src().file() as usize].has(noisy.dest()) {
+                    continue;
+                }
+                promotions[noisy.src().file() as usize] |= noisy.dest();
             }
-        }
-
-        let mut ducks = Bitboard::EMPTY;
-        ducks |= best_move.duck();
-        self.update_duck::<true>(board, depth, best_move);
-        for &mv in failed_quiets.iter().chain(failed_noisies) {
-            if !ducks.has(mv.duck()) {
-                ducks |= mv.duck();
-                self.update_duck::<false>(board, depth, mv);
-            }
+            self.update_noisy::<false>(board, depth, noisy);
         }
     }
 
@@ -159,7 +136,6 @@ impl History {
     ) {
         self.quiet.update::<BONUS>(board, threats, depth, mv);
         self.pawn.update::<BONUS>(board, depth, mv);
-        self.quiet_duck.update::<BONUS>(board, depth, mv);
 
         let total_cont_score = self.cont1(board, indices, mv)
             + self.cont2(board, indices, mv)
@@ -178,11 +154,6 @@ impl History {
     }
 
     #[inline]
-    fn update_duck<const BONUS: bool>(&mut self, board: &Board, depth: i32, mv: Move) {
-        self.duck.update::<BONUS>(board, depth, mv);
-    }
-
-    #[inline]
     pub fn quiet(&self, board: &Board, threats: Bitboard, mv: Move) -> i32 {
         self.quiet.entry(board, threats, mv)
     }
@@ -195,16 +166,6 @@ impl History {
     #[inline]
     pub fn pawn(&self, board: &Board, mv: Move) -> i32 {
         self.pawn.entry(board, mv)
-    }
-
-    #[inline]
-    pub fn duck(&self, board: &Board, mv: Move) -> i32 {
-        self.duck.entry(board, mv)
-    }
-
-    #[inline]
-    pub fn quiet_duck(&self, board: &Board, mv: Move) -> i32 {
-        self.quiet_duck.entry(board, mv)
     }
 
     #[inline]
@@ -249,11 +210,6 @@ impl History {
                 .entry(stm, indices.prev_move, indices.cont2)
                 .unwrap_or_default();
         corr / MAX_CORR
-    }
-
-    #[inline]
-    pub fn duck_count(&self, board: &Board, mv: Move) -> i32 {
-        self.duck_count.entry(board, mv) / Params::duck_count_hist_scale()
     }
 }
 

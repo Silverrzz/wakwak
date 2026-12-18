@@ -28,9 +28,9 @@ pub fn write(config: &Config, records: &[Record]) -> Result<()> {
                 Format::Pgn => {
                     let mut position = board(&record.initial_fen)?;
                     let variant = if config.output.chess960 {
-                        "Duck960"
+                        "Chess960"
                     } else {
-                        "Duck"
+                        "Standard"
                     };
                     writeln!(
                         output,

@@ -2,42 +2,20 @@ use crate::common::Move;
 
 pub(super) struct MovePattern<'a> {
     piece: &'a str,
-    duck: &'a str,
 }
-
 impl<'a> MovePattern<'a> {
-    pub(super) fn parse(token: &'a str, dumb_interface: bool) -> Option<Self> {
-        let (piece, duck) = if token == "*" {
-            ("*", "*")
-        } else if dumb_interface {
-            let (piece, duck) = token.split_once(',')?;
-            let duck = if duck == "*" {
-                duck
-            } else {
-                duck.get(duck.len().checked_sub(2)?..)?
-            };
-            (piece, duck)
-        } else {
-            token.split_once('@')?
-        };
-        if piece.is_empty()
-            || duck.is_empty()
-            || !piece
+    pub(super) fn parse(token: &'a str) -> Option<Self> {
+        if token.is_empty()
+            || !token
                 .bytes()
                 .all(|c| matches!(c, b'a'..=b'h' | b'1'..=b'8' | b'n' | b'q' | b'r' | b'*'))
-            || !duck
-                .bytes()
-                .all(|c| matches!(c, b'a'..=b'h' | b'1'..=b'8' | b'*'))
         {
             return None;
         }
-        Some(Self { piece, duck })
+        Some(Self { piece: token })
     }
-
     pub(super) fn matches(&self, mv: Move, frc: bool) -> bool {
-        let notation = mv.display(false, frc);
-        let (piece, duck) = notation.split_once('@').unwrap();
-        matches_pattern(piece, self.piece) && matches_pattern(duck, self.duck)
+        matches_pattern(&mv.display(frc), self.piece)
     }
 }
 

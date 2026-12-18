@@ -54,8 +54,7 @@ impl Position {
     pub fn make_null_move(&mut self) {
         self.previous_boards.push(self.current);
         self.previous_moves.push(None);
-        self.nnue.make_null_move(&self.current, None);
-        self.current.make_null_move(None);
+        self.current.make_null_move();
     }
 
     #[inline]
@@ -111,18 +110,15 @@ impl Position {
             return false;
         }
 
-        let old_key =
-            |i: usize| self.previous_boards[self.previous_boards.len() - i].duckless_hash();
-        let old_duck = |i: usize| self.previous_boards[self.previous_boards.len() - i].duck();
+        let old_key = |i: usize| self.previous_boards[self.previous_boards.len() - i].hash();
 
         let occ = self.current.occupied();
-        let orig_key = self.current.duckless_hash();
+        let orig_key = self.current.hash();
 
         let mut other = orig_key ^ old_key(1) ^ ZOBRIST.stm;
 
         for i in (3..=end).step_by(2) {
             let curr_key = old_key(i);
-            let curr_duck = old_duck(i);
 
             other ^= curr_key ^ old_key(i - 1) ^ ZOBRIST.stm;
             if other != 0 {
@@ -142,13 +138,7 @@ impl Position {
 
             let (sq1, sq2) = cuckoo.moves[slot];
 
-            if !occ.is_disjoint(between(sq1, sq2))
-                || self
-                    .current
-                    .duck()
-                    .is_some_and(|duck| duck == sq1 || duck == sq2)
-                || curr_duck == self.current.duck()
-            {
+            if !occ.is_disjoint(between(sq1, sq2)) {
                 continue;
             }
 
@@ -156,10 +146,7 @@ impl Position {
                 return true;
             }
 
-            if (i + 2..=end)
-                .step_by(2)
-                .any(|j| old_key(j) == curr_key && old_duck(j) == curr_duck)
-            {
+            if (i + 2..=end).step_by(2).any(|j| old_key(j) == curr_key) {
                 return true;
             }
         }

@@ -26,7 +26,6 @@ impl Board {
             mailbox: Default::default(),
             castling_rights: Default::default(),
             en_passant: None,
-            duck: None,
             hash: 0,
             pawn_hash: 0,
             minor_hash: 0,
@@ -48,25 +47,16 @@ impl Board {
                 if let Some(empty) = p.to_digit(10) {
                     file += empty as usize;
                 } else {
-                    if p == '*' {
-                        let sq = Square::new(File::try_index(file)?, rank);
-                        if board.duck.is_some() {
-                            return None;
-                        }
+                    let piece = p.try_into().ok()?;
+                    let color = Color::index(p.is_ascii_lowercase() as usize);
+                    let sq = Square::new(File::try_index(file)?, rank);
 
-                        board.set_duck(Some(sq));
-                    } else {
-                        let piece = p.try_into().ok()?;
-                        let color = Color::index(p.is_ascii_lowercase() as usize);
-                        let sq = Square::new(File::try_index(file)?, rank);
-
-                        if board.mailbox[sq].is_some() {
-                            return None;
-                        }
-
-                        board.toggle_square(sq, piece, color);
-                        board.mailbox[sq] = Some(piece);
+                    if board.mailbox[sq].is_some() {
+                        return None;
                     }
+
+                    board.toggle_square(sq, piece, color);
+                    board.mailbox[sq] = Some(piece);
 
                     file += 1;
                 }
@@ -78,7 +68,7 @@ impl Board {
         }
 
         if board.colored_pieces(Color::White, Piece::King).popcnt() != 1
-            && board.colored_pieces(Color::Black, Piece::King).popcnt() != 1
+            || board.colored_pieces(Color::Black, Piece::King).popcnt() != 1
         {
             return None;
         }
@@ -177,13 +167,6 @@ impl Board {
                     }
 
                     write!(fen, "{}", piece).unwrap();
-                } else if self.duck == Some(sq) {
-                    if empty > 0 {
-                        write!(fen, "{}", empty).unwrap();
-                        empty = 0;
-                    }
-
-                    write!(fen, "*").unwrap();
                 } else {
                     empty += 1;
                 }
@@ -256,11 +239,11 @@ impl Board {
 #[cfg(test)]
 mod tests {
     use crate::board::{Board, CastlingRights};
-    use crate::common::{Bitboard, Color, File, Piece, Square};
+    use crate::common::{Bitboard, Color, File, Piece};
 
     #[test]
     fn from_fen() {
-        let board = Board::from_fen("rnbqkbnr/pppppppp/8/8/4*3/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        let board = Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
         assert!(board.is_some());
 
         let board = board.unwrap();
@@ -281,7 +264,6 @@ mod tests {
             CastlingRights::new(Some(File::A), Some(File::H))
         );
         assert_eq!(board.en_passant(), None);
-        assert_eq!(board.duck(), Some(Square::E4));
         assert_eq!(board.stm, Color::White);
         assert_eq!(board.fmc, 1);
         assert_eq!(board.hmc, 0);
@@ -289,12 +271,12 @@ mod tests {
 
     #[test]
     fn to_fen() {
-        let board = Board::from_fen("rnbqkbnr/pppppppp/8/8/4*3/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        let board = Board::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
         assert!(board.is_some());
 
         assert_eq!(
             board.unwrap().to_fen(false),
-            "rnbqkbnr/pppppppp/8/8/4*3/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
         );
     }
 }

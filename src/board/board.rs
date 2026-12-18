@@ -2,8 +2,8 @@ use crate::board::{
     CastlingDirection, CastlingRights, EnPassant, SliderTag, ZOBRIST, bishop_attacks, rook_attacks,
 };
 use crate::common::{
-    Bitboard, Color, File, Move, MoveFlag, North, NorthEast, NorthWest, Piece, Rank, Square,
-    between, king_attacks, knight_attacks, pawn_attacks, setwise_pawn_attacks,
+    Bitboard, Color, File, Piece, Rank, Square, king_attacks, knight_attacks, pawn_attacks,
+    setwise_pawn_attacks,
 };
 use enum_map::EnumMap;
 
@@ -14,7 +14,6 @@ pub struct Board {
     pub(super) mailbox: EnumMap<Square, Option<Piece>>,
     pub(super) castling_rights: EnumMap<Color, CastlingRights>,
     pub(super) en_passant: Option<EnPassant>,
-    pub(super) duck: Option<Square>,
     pub(super) hash: u64,
     pub(super) pawn_hash: u64,
     pub(super) minor_hash: u64,
@@ -30,13 +29,6 @@ pub struct Board {
 impl Board {
     #[inline]
     pub fn occupied(&self) -> Bitboard {
-        self.colors[Color::White]
-            | self.colors[Color::Black]
-            | self.duck.map_or(Bitboard::EMPTY, Square::bitboard)
-    }
-
-    #[inline]
-    pub fn occupied_duckless(&self) -> Bitboard {
         self.colors[Color::White] | self.colors[Color::Black]
     }
 
@@ -142,16 +134,6 @@ impl Board {
     }
 
     #[inline]
-    pub fn duckless_hash(&self) -> u64 {
-        self.hash ^ self.duck.map_or(0, |sq| ZOBRIST.duck(sq))
-    }
-
-    #[inline]
-    pub fn duck(&self) -> Option<Square> {
-        self.duck
-    }
-
-    #[inline]
     pub fn stm(&self) -> Color {
         self.stm
     }
@@ -164,108 +146,6 @@ impl Board {
     #[inline]
     pub fn hmc(&self) -> u8 {
         self.hmc
-    }
-
-    #[inline]
-    pub fn in_check(&self) -> bool {
-        // TODO: maybe make it incremental (?) idk
-        let blocks = self.king_capture_blocks(self.stm);
-        blocks != Bitboard::FULL
-    }
-
-    #[inline]
-    pub fn king_capture_blocks(&self, color: Color) -> Bitboard {
-        if self.try_king(!color).is_none() {
-            return Bitboard::FULL;
-        }
-        let king = self.king(color);
-        let unblockable = (pawn_attacks(king, color) & self.colored_pieces(!color, Piece::Pawn))
-            | (knight_attacks(king) & self.colored_pieces(!color, Piece::Knight))
-            | (king_attacks(king) & self.king(!color));
-        if unblockable.is_nonempty() {
-            return Bitboard::EMPTY;
-        }
-        let blockers = self.colors(color) | self.colors(!color);
-        let sliders = (bishop_attacks(blockers, king, self.slider_tag)
-            & self.colored_diag_sliders(!color))
-            | (rook_attacks(blockers, king, self.slider_tag) & self.colored_orth_sliders(!color));
-        let mut safe = Bitboard::FULL;
-        for attacker in sliders {
-            safe &= between(king, attacker);
-        }
-        safe
-    }
-
-    #[inline]
-    pub fn king_capture_blocks_after(&self, mv: Move) -> Bitboard {
-        let mut colors = self.colors;
-        let mut pieces = self.pieces;
-        let (src, dest, flag) = (mv.src(), mv.dest(), mv.flag());
-
-        let mut toggle_square = |piece: Piece, color: Color, sq: Square| {
-            colors[color] ^= sq;
-            pieces[piece] ^= sq;
-        };
-
-        let piece = self
-            .piece_on(src)
-            .expect("Board::king_capture_blocks_after(): Empty source square");
-        if let Some(dir) = flag.castling_dir() {
-            let rank = Rank::First.relative_to(self.stm);
-            let king_dest = Square::new(dir.king_dest(), rank);
-            let rook_dest = Square::new(dir.rook_dest(), rank);
-
-            toggle_square(Piece::King, self.stm, src);
-            toggle_square(Piece::Rook, self.stm, dest);
-            toggle_square(Piece::King, self.stm, king_dest);
-            toggle_square(Piece::Rook, self.stm, rook_dest);
-        } else if let Some(promo) = flag.promotion() {
-            toggle_square(Piece::Pawn, self.stm, src);
-            toggle_square(promo, self.stm, dest);
-        } else {
-            toggle_square(piece, self.stm, src);
-            toggle_square(piece, self.stm, dest);
-        }
-
-        if flag == MoveFlag::EnPassant {
-            let victim = Square::new(dest.file(), src.rank());
-            toggle_square(Piece::Pawn, !self.stm, victim);
-        } else if flag.is_capture()
-            && let Some(piece) = self.piece_on(dest)
-        {
-            toggle_square(piece, !self.stm, dest);
-        }
-
-        let colored_pieces = |color: Color, piece: Piece| colors[color] & pieces[piece];
-        let colored_diag_sliders =
-            |color: Color| colors[color] & (pieces[Piece::Bishop] | pieces[Piece::Queen]);
-        let colored_orth_sliders =
-            |color: Color| colors[color] & (pieces[Piece::Rook] | pieces[Piece::Queen]);
-
-        let Some(their_king) = colored_pieces(!self.stm, Piece::King).try_next() else {
-            return Bitboard::FULL;
-        };
-
-        let our_king = colored_pieces(self.stm, Piece::King).next();
-        let unblockable = (pawn_attacks(our_king, self.stm)
-            & colored_pieces(!self.stm, Piece::Pawn))
-            | (knight_attacks(our_king) & colored_pieces(!self.stm, Piece::Knight))
-            | (king_attacks(our_king) & their_king);
-        if unblockable.is_nonempty() {
-            return Bitboard::EMPTY;
-        }
-
-        let blockers = colors[Color::White] | colors[Color::Black];
-        let sliders = (bishop_attacks(blockers, our_king, self.slider_tag)
-            & colored_diag_sliders(!self.stm))
-            | (rook_attacks(blockers, our_king, self.slider_tag) & colored_orth_sliders(!self.stm));
-
-        let mut safe = Bitboard::FULL;
-        for attacker in sliders {
-            safe &= between(our_king, attacker);
-        }
-
-        safe
     }
 
     #[inline]
@@ -284,32 +164,13 @@ impl Board {
     }
 
     #[inline]
-    pub fn neutral_ducks(&self) -> Bitboard {
-        let them = !self.stm;
-        let blockers = self.colors(them);
-        let pawns = self.colored_pieces(them, Piece::Pawn);
-        let mut relevant = pawns.shift::<North>(them.signum())
-            | (pawns & Rank::Second.relative_to(them)).shift::<North>(2 * them.signum())
-            | pawns.shift::<NorthEast>(them.signum())
-            | pawns.shift::<NorthWest>(them.signum())
-            | king_attacks(self.king(them));
+    pub fn in_check(&self) -> bool {
+        self.in_check_for(self.stm)
+    }
 
-        for square in self.colored_pieces(them, Piece::Knight) {
-            relevant |= knight_attacks(square);
-        }
-        for square in self.colored_diag_sliders(them) {
-            relevant |= bishop_attacks(blockers, square, self.slider_tag);
-        }
-        for square in self.colored_orth_sliders(them) {
-            relevant |= rook_attacks(blockers, square, self.slider_tag);
-        }
-        if CastlingDirection::ALL
-            .iter()
-            .any(|&dir| self.castling_rights(them).get(dir).is_some())
-        {
-            relevant |= Rank::First.relative_to(them);
-        }
-        !relevant
+    #[inline]
+    pub(super) fn in_check_for(&self, color: Color) -> bool {
+        (self.attackers_to(self.king(color), self.occupied()) & self.colors(!color)).is_nonempty()
     }
 
     #[inline]
@@ -343,7 +204,11 @@ impl Board {
                 None
             }
         } else {
-            Some(TerminalState::Stalemate(self.stm))
+            if self.in_check() {
+                Some(TerminalState::Victory(!self.stm))
+            } else {
+                Some(TerminalState::Draw)
+            }
         }
     }
 
@@ -430,17 +295,6 @@ impl Board {
 
         if let Some(ep) = en_passant {
             self.hash ^= ZOBRIST.en_passant(ep.file());
-        }
-    }
-
-    #[inline]
-    pub fn set_duck(&mut self, duck: Option<Square>) {
-        if let Some(prev) = core::mem::replace(&mut self.duck, duck) {
-            self.hash ^= ZOBRIST.duck(prev);
-        }
-
-        if let Some(sq) = duck {
-            self.hash ^= ZOBRIST.duck(sq);
         }
     }
 

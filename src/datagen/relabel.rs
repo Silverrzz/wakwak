@@ -91,7 +91,6 @@ fn relabel(games: &mut [Vec<u8>], nodes: u64, options: EngineOptions) -> io::Res
                 let mv = Move::new(
                     Square::index(record.mv.src() as usize),
                     Square::index(record.mv.dest() as usize),
-                    Square::index(record.mv.duck() as usize),
                     match record.mv.flag() {
                         WfMoveFlag::Normal => MoveFlag::Normal,
                         WfMoveFlag::DoublePush => MoveFlag::DoublePush,

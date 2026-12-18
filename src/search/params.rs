@@ -91,19 +91,7 @@ params! {
     pawn_malus_scale: i32 => 135;
     pawn_malus_max:   i32 => 2063;
 
-    duck_bonus_base:  i32 => 129;
-    duck_bonus_scale: i32 => 128;
-    duck_bonus_max:   i32 => 2012;
-    duck_malus_base:  i32 => 127;
-    duck_malus_scale: i32 => 125;
-    duck_malus_max:   i32 => 2143;
 
-    quiet_duck_bonus_base:  i32 => 123;
-    quiet_duck_bonus_scale: i32 => 127;
-    quiet_duck_bonus_max:   i32 => 2053;
-    quiet_duck_malus_base:  i32 => 128;
-    quiet_duck_malus_scale: i32 => 125;
-    quiet_duck_malus_max:   i32 => 2082;
 
     cont1_bonus_base:  i32 => 131;
     cont1_bonus_scale: i32 => 129;
@@ -162,7 +150,6 @@ params! {
     quiet_hp_base:        i32 => -59;
     quiet_hp_scale:       i32 => -2508;
     quiet_hp_quiet_scale: i32 => 1025;
-    quiet_hp_duck_scale:  i32 => 949;
     quiet_hp_cont1_scale: i32 => 980;
     quiet_hp_cont2_scale: i32 => 1080;
 
@@ -180,22 +167,7 @@ params! {
     noisy_mcp_threshold_base:      i32 => 4199;
     noisy_mcp_threshold_scale:     i32 => 3938;
 
-    dcp_threshold_imp_base:  i32 => 2031;
-    dcp_threshold_imp_scale: i32 => 1040;
-    dcp_threshold_base:      i32 => 4132;
-    dcp_threshold_scale:     i32 => 2076;
-    dcp_threshold_dch_scale: i32 => 512;
-    dcp_history_offset:      i32 => -3844;
-    dcp_history_div:         i32 => 3973;
-    dcp_history_min:         i32 => -2211;
-    dcp_history_max:         i32 => 1923;
 
-    udp_threshold_base:  i32 => 10571;
-    udp_threshold_scale: i32 => 3980;
-    udp_history_offset:  i32 => -4228;
-    udp_history_div:     i32 => 4129;
-    udp_history_min:     i32 => -2062;
-    udp_history_max:     i32 => 2157;
 
     ump_threshold_base:  i32 => 3994;
     ump_threshold_scale: i32 => 1412;
@@ -209,7 +181,6 @@ params! {
     noisy_see_hist_min:         i32 => -521;
     noisy_see_hist_max:         i32 => 551;
     noisy_see_hist_noisy_scale: i32 => 976;
-    noisy_see_hist_duck_scale:  i32 => 975;
 
     se_beta:       i32 => 126;
     se_depth_lerp: i32 => 528;
@@ -230,9 +201,6 @@ params! {
     hard_time_div: u64 => 12271;
     hard_time_inc: u64 => 4062;
 
-    duck_stability_base:  u128 => 5210;
-    duck_stability_scale: u128 => 477;
-    duck_stability_min:   u128 => 2839;
 
     move_stability_base:  u128 => 5470;
     move_stability_scale: u128 => 505;
@@ -246,7 +214,6 @@ params! {
     lmr_in_check:    i32 => 1057;
     lmr_history:     i32 => 67;
     lmr_corr:        i32 => 3018;
-    lmr_duck_count:  i32 => 1024;
 
     fp_base:             i32 => 99;
     fp_scale:            i32 => 93;
@@ -255,30 +222,23 @@ params! {
     fp_hist_min:         i32 => -419;
     fp_hist_max:         i32 => 359;
     fp_hist_quiet_scale: i32 => 1087;
-    fp_hist_duck_scale:  i32 => 1125;
     fp_hist_cont1_scale: i32 => 980;
     fp_hist_cont2_scale: i32 => 1110;
 
     noisy_lmr_noisy_scale: i32 => 136;
-    noisy_lmr_duck_scale:  i32 => 109;
 
     quiet_lmr_quiet_scale: i32 => 1057;
-    quiet_lmr_duck_scale:  i32 => 917;
     quiet_lmr_cont1_scale: i32 => 1001;
     quiet_lmr_cont2_scale: i32 => 1010;
 
     quiet_mp_quiet_scale:       i32 => 986;
-    quiet_mp_duck_scale:        i32 => 982;
     quiet_mp_pawn_scale:        i32 => 1024;
-    quiet_mp_quiet_duck_scale:  i32 => 946;
     quiet_mp_cont1_scale:       i32 => 1012;
     quiet_mp_cont2_scale:       i32 => 1055;
     quiet_mp_cont4_scale:       i32 => 1035;
 
     noisy_mp_noisy_scale: i32 => 144;
-    noisy_mp_duck_scale:  i32 => 146;
 
-    duck_count_hist_scale: i32 => 32;
 
     qs_best_score_beta_lerp: i32 => 512;
 }
@@ -317,28 +277,6 @@ impl Params {
     #[inline]
     pub fn pawn_malus(depth: i32) -> i32 {
         -(Self::pawn_malus_base() + Self::pawn_malus_scale() * depth).min(Self::pawn_malus_max())
-    }
-
-    #[inline]
-    pub fn duck_bonus(depth: i32) -> i32 {
-        (Self::duck_bonus_base() + Self::duck_bonus_scale() * depth).min(Self::duck_bonus_max())
-    }
-
-    #[inline]
-    pub fn duck_malus(depth: i32) -> i32 {
-        -(Self::duck_malus_base() + Self::duck_malus_scale() * depth).min(Self::duck_malus_max())
-    }
-
-    #[inline]
-    pub fn quiet_duck_bonus(depth: i32) -> i32 {
-        (Self::quiet_duck_bonus_base() + Self::quiet_duck_bonus_scale() * depth)
-            .min(Self::quiet_duck_bonus_max())
-    }
-
-    #[inline]
-    pub fn quiet_duck_malus(depth: i32) -> i32 {
-        -(Self::quiet_duck_malus_base() + Self::quiet_duck_malus_scale() * depth)
-            .min(Self::quiet_duck_malus_max())
     }
 
     #[inline]
@@ -415,84 +353,6 @@ impl Params {
     }
 
     #[inline]
-    pub fn mcp_threshold(depth: i32, is_quiet: bool, improving: bool, duck_history: i32) -> i32 {
-        let (base, scale) = match (is_quiet, improving) {
-            (true, true) => (
-                Self::quiet_mcp_imp_threshold_base(),
-                Self::quiet_mcp_imp_threshold_scale(),
-            ),
-            (true, false) => (
-                Self::quiet_mcp_threshold_base(),
-                Self::quiet_mcp_threshold_scale(),
-            ),
-            (false, true) => (
-                Self::noisy_mcp_imp_threshold_base(),
-                Self::noisy_mcp_imp_threshold_scale(),
-            ),
-            (false, false) => (
-                Self::noisy_mcp_threshold_base(),
-                Self::noisy_mcp_threshold_scale(),
-            ),
-        };
-
-        let mut threshold = base + scale * depth;
-        if is_quiet {
-            threshold += Self::frac_hist_adjustment(
-                duck_history,
-                Params::quiet_mcp_history_offset(),
-                Params::quiet_mcp_history_div(),
-                Params::quiet_mcp_history_min(),
-                Params::quiet_mcp_history_max(),
-            );
-        }
-        threshold / 1024
-    }
-
-    #[inline]
-    pub fn dcp_threshold(
-        depth: i32,
-        improving: bool,
-        duck_history: i32,
-        duck_count_history: i32,
-    ) -> i32 {
-        let (base, scale) = if improving {
-            (
-                Self::dcp_threshold_imp_base(),
-                Self::dcp_threshold_imp_scale(),
-            )
-        } else {
-            (Self::dcp_threshold_base(), Self::dcp_threshold_scale())
-        };
-
-        let mut threshold = base + scale * depth;
-        threshold += Self::frac_hist_adjustment(
-            duck_history,
-            Params::dcp_history_offset(),
-            Params::dcp_history_div(),
-            Params::dcp_history_min(),
-            Params::dcp_history_max(),
-        );
-
-        threshold += Params::dcp_threshold_dch_scale() * duck_count_history;
-
-        threshold / 1024
-    }
-
-    #[inline]
-    pub fn udp_threshold(depth: i32, duck_history: i32) -> i32 {
-        let mut threshold = Self::udp_threshold_base() + Self::udp_threshold_scale() * depth;
-        threshold += Self::frac_hist_adjustment(
-            duck_history,
-            Self::udp_history_offset(),
-            Self::udp_history_div(),
-            Self::udp_history_min(),
-            Self::udp_history_max(),
-        );
-
-        threshold / 1024
-    }
-
-    #[inline]
     pub fn ump_threshold(depth: i32) -> i32 {
         let threshold = Self::ump_threshold_base() + Self::ump_threshold_scale() * depth * depth;
         threshold / 1024
@@ -539,13 +399,6 @@ impl Params {
     }
 
     #[inline]
-    pub fn duck_stability(stability: u16) -> u128 {
-        Self::duck_stability_base()
-            .saturating_sub(Self::duck_stability_scale() * stability as u128)
-            .max(Self::duck_stability_min())
-    }
-
-    #[inline]
     pub fn move_stability(stability: u16) -> u128 {
         Self::move_stability_base()
             .saturating_sub(Self::move_stability_scale() * stability as u128)
@@ -566,7 +419,6 @@ impl Params {
         let mut history = 0;
 
         history += thread.history.noisy(board, mv) * Self::noisy_lmr_noisy_scale();
-        history += thread.history.duck(board, mv) * Self::noisy_lmr_duck_scale();
 
         history / 1024
     }
@@ -583,7 +435,6 @@ impl Params {
         let mut history = 0;
 
         history += thread.history.quiet(board, threats, mv) * Self::quiet_lmr_quiet_scale();
-        history += thread.history.duck(board, mv) * Self::quiet_lmr_duck_scale();
         history += thread.history.cont1(board, indices, mv) * Self::quiet_lmr_cont1_scale();
         history += thread.history.cont2(board, indices, mv) * Self::quiet_lmr_cont2_scale();
 
@@ -621,7 +472,6 @@ impl Params {
         let mut history = 0;
 
         history += thread.history.quiet(board, threats, mv) * Self::quiet_hp_quiet_scale();
-        history += thread.history.duck(board, mv) * Self::quiet_hp_duck_scale();
         history += thread.history.cont1(board, indices, mv) * Self::quiet_hp_cont1_scale();
         history += thread.history.cont2(board, indices, mv) * Self::quiet_hp_cont2_scale();
 
@@ -640,7 +490,6 @@ impl Params {
 
         if mv.flag().is_noisy() {
             history += thread.history.noisy(board, mv) * Self::noisy_see_hist_noisy_scale();
-            history += thread.history.duck(board, mv) * Self::noisy_see_hist_duck_scale();
         }
 
         history / 1024
@@ -658,7 +507,6 @@ impl Params {
         let mut history = 0;
 
         history += thread.history.quiet(board, threats, mv) * Self::fp_hist_quiet_scale();
-        history += thread.history.duck(board, mv) * Self::fp_hist_duck_scale();
         history += thread.history.cont1(board, indices, mv) * Self::fp_hist_cont1_scale();
         history += thread.history.cont2(board, indices, mv) * Self::fp_hist_cont2_scale();
 
@@ -695,11 +543,6 @@ impl Params {
         let t = t as i64;
 
         ((a * (1024 - t) + b * t) / 1024) as i32
-    }
-
-    #[inline]
-    fn frac_hist_adjustment(history: i32, offset: i32, divisor: i32, min: i32, max: i32) -> i32 {
-        ((history + offset) * 1024 / divisor).clamp(min, max)
     }
 
     #[inline]

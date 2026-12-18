@@ -1,5 +1,5 @@
 use crate::board::{Board, bishop_attacks, rook_attacks};
-use crate::common::{Bitboard, Move, MoveFlag, Piece, Square, between};
+use crate::common::{Move, MoveFlag, Piece, Square};
 use crate::search::Params;
 
 impl Board {
@@ -45,7 +45,7 @@ impl Board {
             return true;
         }
 
-        let mut occupied = self.occupied_duckless() ^ src | dest;
+        let mut occupied = self.occupied() ^ src | dest;
         if flag == MoveFlag::EnPassant {
             occupied ^= Square::new(dest.file(), src.rank());
         }
@@ -55,15 +55,14 @@ impl Board {
 
         // All possible attackers to dest
         let mut attackers = self.attackers_to(dest, occupied);
-        let mut duck = mv.duck().bitboard();
         let mut stm = !self.stm;
 
         loop {
-            // Possible attackers taking into account the duck as a blocker
+            // Possible attackers with the current occupancy
             let non_sliders = attackers & !(diag | orth);
             let unblocked_sliders = attackers
-                & ((bishop_attacks(occupied | duck, dest, self.slider_tag) & diag)
-                    | (rook_attacks(occupied | duck, dest, self.slider_tag) & orth));
+                & ((bishop_attacks(occupied, dest, self.slider_tag) & diag)
+                    | (rook_attacks(occupied, dest, self.slider_tag) & orth));
             let our_attackers = (non_sliders | unblocked_sliders) & self.colors(stm);
             if our_attackers.is_empty() {
                 break;
@@ -87,30 +86,6 @@ impl Board {
             }
             attackers &= occupied;
 
-            // Opponent's next attacker
-            let their_attackers = attackers & self.colors(!stm);
-            let their_attacker = Piece::ALL
-                .iter()
-                .copied()
-                .find(|&p| (their_attackers & self.pieces(p)).is_nonempty());
-
-            let prev_duck = duck;
-            // If the opponent's next attacker is not a slider, it doesn't really matter where we place the duck.
-            duck = Bitboard::EMPTY;
-
-            if let Some(piece) = their_attacker {
-                // Duck can only block sliders.
-                if matches!(piece, Piece::Bishop | Piece::Rook | Piece::Queen) {
-                    let sq = (their_attackers & self.pieces(piece)).next();
-
-                    // Duck MUST move.
-                    let valid_blocks = between(dest, sq) & !occupied & !prev_duck;
-                    if valid_blocks.is_nonempty() {
-                        duck = valid_blocks.next().bitboard();
-                    }
-                }
-            }
-
             stm = !stm;
             balance = -balance - 1 - Params::see_value(our_attacker);
 
@@ -118,8 +93,8 @@ impl Board {
                 if our_attacker == Piece::King {
                     let non_sliders = attackers & !(diag | orth);
                     let unblocked_sliders = attackers
-                        & ((bishop_attacks(occupied | duck, dest, self.slider_tag) & diag)
-                            | (rook_attacks(occupied | duck, dest, self.slider_tag) & orth));
+                        & ((bishop_attacks(occupied, dest, self.slider_tag) & diag)
+                            | (rook_attacks(occupied, dest, self.slider_tag) & orth));
 
                     let their_attackers = (non_sliders | unblocked_sliders) & self.colors(stm);
                     if their_attackers.is_nonempty() {

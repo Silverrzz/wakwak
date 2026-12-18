@@ -16,7 +16,7 @@ impl Score {
         } else {
             contempt
         };
-        let random = ((nodes % 5) - 2) as i32;
+        let random = (nodes % 5) as i32 - 2;
 
         Self(base + random)
     }

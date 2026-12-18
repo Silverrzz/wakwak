@@ -2,7 +2,7 @@ use std::env;
 use std::fs;
 
 fn main() {
-    let net_src = env::var("EVALFILE").unwrap_or("nets/wakwak.nnue".to_string());
+    let net_src = env::var("EVALFILE").unwrap_or("nets/goliath.nnue".to_string());
     let net_dest = env::var("OUT_DIR").unwrap() + "/wakwak.nnue";
 
     if !fs::exists(&net_src).unwrap() {

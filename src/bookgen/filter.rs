@@ -1,7 +1,7 @@
 use super::Analysis;
 use super::config::Range;
 use crate::board::Board;
-use crate::common::{Bitboard, Color, Piece, Square};
+use crate::common::{Color, Piece, Square};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -33,9 +33,6 @@ fn color_name(color: Color) -> &'static str {
 }
 
 fn occupant(board: &Board, square: Square) -> String {
-    if board.duck() == Some(square) {
-        return "duck".into();
-    }
     match (board.color_on(square), board.piece_on(square)) {
         (Some(color), Some(piece)) => {
             let name = PIECES.iter().find(|&&(p, _, _)| p == piece).unwrap().1;
@@ -73,15 +70,11 @@ fn value(board: &Board, analysis: Option<&Analysis>, name: &str) -> Option<f64> 
         "abs_material_difference" => (material(Color::White) - material(Color::Black)).abs(),
         "halfmove_clock" => board.hmc() as f64,
         "fullmove" => board.fmc() as f64,
-        "pieces" => board.occupied_duckless().popcnt() as f64,
+        "pieces" => board.occupied().popcnt() as f64,
         "mobility" | "piece_mobility" => {
             let mut count = 0;
-            board.gen_all_moves(|moves| {
-                count += if name == "mobility" {
-                    moves.len()
-                } else {
-                    usize::from(moves.is_nonempty())
-                };
+            board.gen_all_moves(|_| {
+                count += 1;
                 crate::util::Abort::No
             });
             count as f64
@@ -95,12 +88,7 @@ fn value(board: &Board, analysis: Option<&Analysis>, name: &str) -> Option<f64> 
             };
             match property {
                 "material" => material(color),
-                "king_exposed" => {
-                    let blocks = board.king_capture_blocks(color);
-                    u8::from(
-                        blocks != Bitboard::FULL && board.duck().is_none_or(|sq| !blocks.has(sq)),
-                    ) as f64
-                }
+                "king_exposed" => u8::from(board.threats(!color).has(board.king(color))) as f64,
                 _ => {
                     let piece = PIECES
                         .iter()

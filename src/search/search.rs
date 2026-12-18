@@ -1,4 +1,4 @@
-use crate::common::{Bitboard, Move, Piece, Square, between};
+use crate::common::{Move, Piece};
 use crate::engine::EngineOptions;
 use crate::position::Position;
 use crate::score::Score;
@@ -34,7 +34,6 @@ pub fn iterative_deepening(
         (options.strength < 20 && thread.id == 0).then(|| Strength::new(options.strength));
 
     // Time management stuff
-    let mut duck_stability = 0;
     let mut move_stability = 0;
     let mut best_move = None;
     let mut prev_move = None;
@@ -126,11 +125,6 @@ pub fn iterative_deepening(
                 const VERBOSE_MULTIPV_DELAY: Duration = Duration::from_millis(1000);
 
                 if last_pv && !thread.stop {
-                    duck_stability += 1;
-                    if best_move.map(|mv| mv.duck()) != prev_move.map(|mv| mv.duck()) {
-                        duck_stability = 0;
-                    }
-
                     move_stability += 1;
                     if best_move != prev_move {
                         move_stability = 0;
@@ -141,9 +135,7 @@ pub fn iterative_deepening(
                         thread.stop = true;
                     }
 
-                    shared
-                        .time_man
-                        .deepen(depth, duck_stability, move_stability);
+                    shared.time_man.deepen(depth, move_stability);
                 }
 
                 if info != SearchInfo::None
@@ -199,10 +191,7 @@ pub fn iterative_deepening(
             .as_ref()
             .and_then(Strength::pick)
             .unwrap_or(thread.pv_move().pv[0]);
-        println!(
-            "bestmove {}",
-            mv.display(options.dumb_interface, options.frc)
-        );
+        println!("bestmove {}", mv.display(options.frc));
     }
 
     // Wake the other threads after printing
@@ -276,11 +265,6 @@ fn search<Node: NodeType>(
         thread.nodes.inc();
     }
 
-    // King captured, gg
-    if pos.board().try_king(pos.board().stm()).is_none() {
-        return Score::mated(ply);
-    }
-
     // 50-move-rule detection
     if pos.board().hmc() >= 100 {
         return Score::draw(ply, thread.nodes.local(), thread.contempt);
@@ -332,25 +316,6 @@ fn search<Node: NodeType>(
                 thread.stack[ply].mv = tt_move;
             }
             return score;
-        }
-    }
-
-    if (!Node::PV || tt_move.is_none())
-        && skip_move.is_none()
-        && let Some(entry) = shared.tt.probe(pos.board().duckless_hash(), ply)
-        && entry.bound == Bound::Lower
-        && !entry.score.is_mate()
-    {
-        let cutoff = !Node::PV && entry.depth >= depth && entry.score >= beta;
-        if (cutoff || tt_move.is_none())
-            && let Some(mv) = entry.best_move
-            && pos.board().is_legal(mv)
-        {
-            if cutoff {
-                thread.stack[ply].mv = Some(mv);
-                return entry.score;
-            }
-            tt_move = Some(mv);
         }
     }
 
@@ -427,7 +392,7 @@ fn search<Node: NodeType>(
         that it seems hopeless, we can be reasonably confident that a further
         search won't make a difference and will cause a fail low.
         */
-        if static_eval + Params::razor_margin(depth) <= alpha {
+        if !king_attacked && static_eval + Params::razor_margin(depth) <= alpha {
             let score = qsearch::<NonPV>(pos, thread, shared, alpha, alpha + 1, ply);
             if score <= alpha {
                 return score;
@@ -435,20 +400,16 @@ fn search<Node: NodeType>(
         }
 
         /*
-        Null Move Reductions: There is almost always a better alternative to
-        doing nothing; if fail high despite giving our opponent a move, our best
-        legal move will likely also fail high. However, due to the prevalence of
-        duckzwang, we trial a large reduction instead of doing a full prune.
+        Null Move Reductions: Trial a reduced search after passing the turn.
         A prune is done only after a second null move passes in an NMR subtree.
-        The duck is taken off the board for the null move to allow opponent to
-        put it wherever they want.
         */
-        if depth >= 4
+        if !king_attacked
+            && depth >= 4
             && thread.nmr_ply != Some(ply)
             && thread.stack[ply - 1].mv.is_some()
             && estimated_score >= beta + Params::nmr_margin()
             && !(pos.board().pieces(Piece::King) | pos.board().pieces(Piece::Pawn)
-                == pos.board().occupied_duckless())
+                == pos.board().occupied())
         {
             let r = Params::nmr_reduction(depth);
             pos.make_null_move();
@@ -507,21 +468,7 @@ fn search<Node: NodeType>(
     let mut searched_moves = 0;
     let mut failed_quiets = Vec::new();
     let mut failed_noisies = Vec::new();
-    let neutral_ducks = pos.board().neutral_ducks();
-    let prune_neutrals = !Node::PV && depth <= 8 && !alpha.is_mate() && !beta.is_mate();
-    let mut move_picker = MovePicker::new(
-        tt_move,
-        Params::mp_see_threshold(),
-        threats,
-        neutral_ducks,
-        prune_neutrals,
-        prune_neutrals,
-    );
-    let mut move_counts: [[u8; Square::COUNT]; Square::COUNT] = [[0; Square::COUNT]; Square::COUNT];
-    let mut duck_counts: [u8; Square::COUNT] = [0; Square::COUNT];
-    let mut duck_refutations = [(None, Bitboard::EMPTY); Square::COUNT];
-    let mut duck_safety = [(None, Bitboard::FULL); Square::COUNT];
-    let mut unique_ducks = 0;
+    let mut move_picker = MovePicker::new(tt_move, Params::mp_see_threshold(), threats);
     let mut unique_moves = 0;
     let mut bound = Bound::Upper;
 
@@ -535,8 +482,6 @@ fn search<Node: NodeType>(
             continue;
         }
 
-        let (src, dest, duck) = (mv.src(), mv.dest(), mv.duck());
-        let piece_move = Some((src, mv.flag()));
         let is_quiet = mv.flag().is_quiet();
         let base_reduction = Params::lmr(depth, unique_moves);
         let lmr_depth = depth.saturating_sub(base_reduction / 1024);
@@ -547,26 +492,10 @@ fn search<Node: NodeType>(
             Params::noisy_lmr_history(thread, pos, mv)
         };
 
-        let duck_history = thread.history.duck(pos.board(), mv)
-            + if is_quiet {
-                thread.history.quiet_duck(pos.board(), mv)
-            } else {
-                0
-            };
-
         legal_moves += 1;
 
         let is_nonmated = best_score.is_some_and(|s: Score| !s.is_loss());
-        if is_nonmated {
-            /*
-            Duck Refutations: If the opponent immediately refutes a duck move,
-            we can skip the rest of the duck moves that don't block the refutation(s).
-            */
-            if duck_refutations[dest].0 == piece_move && duck_refutations[dest].1.has(mv.duck()) {
-                // FIXME: WakWak is blind to some repetitions because it doesn't block the opponent's "refutation"
-                continue;
-            }
-
+        if is_nonmated && !king_attacked {
             /*
             Futility Pruning: If we are unlikely to raise alpha with a quiet move, we do skip
             quiet moves.
@@ -592,54 +521,10 @@ fn search<Node: NodeType>(
             }
 
             /*
-            Duck Count Pruning (DCP): After a certain number of moves containing a
-            given duck move, we can be reasonably confident that any move containing
-            that duck won't be much better, so we can skip the rest of them
-            */
-            if !king_attacked
-                && !Node::PV
-                && is_quiet
-                && duck_counts[duck] as i32
-                    >= Params::dcp_threshold(
-                        depth,
-                        improving,
-                        duck_history,
-                        thread.history.duck_count(pos.board(), mv),
-                    )
-            {
-                continue;
-            }
-
-            /*
-            Move Count Pruning (MCP): After a certain number of moves containing
-            a given chess move, we can be reasonably confident they're not gonna
-            get much better, so we can skip the rest of them.
-            */
-            if move_counts[src][dest]
-                >= Params::mcp_threshold(lmr_depth, is_quiet, improving, duck_history) as u8
-            {
-                continue;
-            }
-
-            /*
-            Unique Duck Pruning (UDP) After we have encountered enough duck placements, we can be
-            reasonably confident that no future duck will improve our position, so we skip it.
-             */
-            if is_quiet
-                && duck_counts[duck] == 0
-                && unique_ducks > Params::udp_threshold(depth, duck_history)
-            {
-                continue;
-            }
-
-            /*
-            Unique Move Pruning (UMP) After a certain number of unique moves (ignoring ducks), we can
+            Unique Move Pruning (UMP) After a certain number of moves, we can
             apply pruning similar to LMP in normal chess, to skip late quiet moves
              */
-            if is_quiet
-                && move_counts[src][dest] == 0
-                && unique_moves > Params::ump_threshold(depth)
-            {
+            if is_quiet && unique_moves > Params::ump_threshold(depth) {
                 continue;
             }
 
@@ -691,28 +576,11 @@ fn search<Node: NodeType>(
             }
         }
 
-        if duck_safety[dest].0 != Some(src) {
-            duck_safety[dest] = (Some(src), pos.board().king_capture_blocks_after(mv));
-        }
-        let safe = duck_safety[dest].1;
-
-        move_counts[src][dest] += 1;
-        unique_moves += (move_counts[src][dest] == 1) as i32;
-        duck_counts[duck] += 1;
-        unique_ducks += (duck_counts[duck] == 1) as i32;
+        unique_moves += 1;
         pos.make_move(mv);
 
-        /*
-        Duck or Die Pruning: Treat duck moves that let the opponent capture
-        the king as instant losses, unless it is a repetition.
-        */
-        let mut move_depth = depth;
-        let score = if !safe.has(mv.duck()) && pos.board().hmc() < 100 && !pos.repetition(ply + 1) {
-            // Clear the previous child's continuation because this move skips recursive search.
-            thread.stack[ply + 1].pv.clear();
-            thread.stack[ply + 1].mv = None;
-            Score::mated(ply + 2)
-        } else {
+        let mut move_depth;
+        let score = {
             let new_depth = depth + ext - 1;
             move_depth = new_depth + 1;
 
@@ -724,10 +592,6 @@ fn search<Node: NodeType>(
                     r += Params::lmr_pv() * !Node::PV as i32;
                     r += Params::lmr_imp() * !improving as i32;
                     r += Params::lmr_exact() * (bound == Bound::Exact) as i32;
-                    r += Params::lmr_duck_count()
-                        * (duck_counts[duck] as i32
-                            > 1 + thread.history.duck_count(pos.board(), mv))
-                            as i32;
                     r -= Params::lmr_in_check() * pos.board().in_check() as i32;
                     r -= Params::lmr_history() * lmr_history / 1024;
                     r -= Params::lmr_corr() * corr.abs() / 1024;
@@ -799,17 +663,6 @@ fn search<Node: NodeType>(
             }
         }
 
-        // Duck Refutations
-        if let Some(reply) = thread.stack[ply + 1].mv {
-            let refuted = !(between(reply.src(), reply.dest()) | reply.dest() | reply.duck());
-
-            if duck_refutations[dest].0 == piece_move {
-                duck_refutations[dest].1 |= refuted;
-            } else {
-                duck_refutations[dest] = (piece_move, refuted);
-            }
-        }
-
         searched_moves += 1;
 
         if score > best_score {
@@ -834,7 +687,6 @@ fn search<Node: NodeType>(
                     cont_indices,
                     depth,
                     best_move.unwrap(),
-                    &duck_counts,
                     &failed_quiets,
                     &failed_noisies,
                 );
@@ -857,28 +709,14 @@ fn search<Node: NodeType>(
     if legal_moves == 0 {
         return if skip_move.is_some() {
             alpha
+        } else if king_attacked {
+            Score::mated(ply)
         } else {
-            Score::mate(ply)
+            Score::draw(ply, thread.nodes.local(), thread.contempt)
         };
     }
 
     let best_score = best_score.unwrap();
-
-    if pos.board().duck().is_some()
-        && skip_move.is_none()
-        && best_move.is_some()
-        && matches!(bound, Bound::Exact | Bound::Lower)
-        && !best_score.is_mate()
-    {
-        shared.tt.insert(
-            pos.board().duckless_hash(),
-            best_move,
-            best_score,
-            best_move_depth,
-            ply,
-            Bound::Lower,
-        );
-    }
 
     if skip_move.is_none() && (!Node::ROOT || thread.pv_idx == 0) {
         shared.tt.insert(
@@ -938,11 +776,6 @@ fn qsearch<Node: NodeType>(
         thread.stack[ply].pv.clear();
     }
 
-    // King captured, gg
-    if pos.board().try_king(pos.board().stm()).is_none() {
-        return Score::mated(ply);
-    }
-
     // 50-move-rule + threefold repetition detection
     if pos.board().hmc() >= 100 || pos.repetition(ply) {
         return Score::draw(ply, thread.nodes.local(), thread.contempt);
@@ -967,10 +800,15 @@ fn qsearch<Node: NodeType>(
     // Transposition Table Cutoffs
     let tt_entry = shared.tt.probe(pos.board().hash(), ply);
 
-    // Only use noisy TT moves
+    let in_check = pos.board().in_check();
+    if !in_check && !pos.board().any_moves(|_| true) {
+        return Score::draw(ply, thread.nodes.local(), thread.contempt);
+    }
+
+    // Only use noisy TT moves outside check
     let tt_move = tt_entry
         .and_then(|e| e.best_move)
-        .filter(|mv| mv.flag().is_noisy());
+        .filter(|mv| in_check || mv.flag().is_noisy());
 
     if let Some(entry) = tt_entry {
         let score = entry.score;
@@ -988,7 +826,11 @@ fn qsearch<Node: NodeType>(
     let static_eval = adjust_eval(raw_eval, corr);
 
     // Stand-pat
-    let mut best_score = static_eval;
+    let mut best_score = if in_check {
+        -Score::INFINITE
+    } else {
+        static_eval
+    };
     if best_score >= beta {
         return best_score;
     }
@@ -1000,76 +842,28 @@ fn qsearch<Node: NodeType>(
     thread.stack[ply].static_eval = Some(static_eval);
     thread.move_stack.push_ply();
 
-    let mut move_counts: [[u8; Square::COUNT]; Square::COUNT] = [[0; Square::COUNT]; Square::COUNT];
-    let mut duck_counts: [u8; Square::COUNT] = [0; Square::COUNT];
-    let mut duck_refutations = [Bitboard::EMPTY; Square::COUNT];
-    let mut duck_safety = [(None, Bitboard::FULL); Square::COUNT];
     let threats = pos.board().threats(!pos.board().stm());
-    let neutral_ducks = pos.board().neutral_ducks();
-    let prune_noisy_neutrals = !Node::PV && !alpha.is_mate() && !beta.is_mate();
-    let mut move_picker = MovePicker::new(
-        tt_move,
-        Params::mp_qs_see_threshold(),
-        threats,
-        neutral_ducks,
-        false,
-        prune_noisy_neutrals,
-    );
-    move_picker.skip_quiets();
-    move_picker.skip_bad_noisies();
+    let mut move_picker = MovePicker::new(tt_move, Params::mp_qs_see_threshold(), threats);
+    if !in_check {
+        move_picker.skip_quiets();
+        move_picker.skip_bad_noisies();
+    }
+    let mut legal_moves = 0;
     let mut best_move = None;
     let mut bound = Bound::Upper;
 
     let cont_indices = ContIndices::new(pos);
     while let Some(mv) = move_picker.next(pos, thread, cont_indices) {
-        let (src, dest, duck) = (mv.src(), mv.dest(), mv.duck());
-
-        // Duck Refutations
-        if duck_refutations[dest].has(mv.duck()) {
-            continue;
-        }
-
-        // Duck Count Pruning (DCP)
-        if duck_counts[duck] >= 2 {
-            continue;
-        }
-
-        // Late Duck Pruning (LDP)
-        if move_counts[src][dest] >= 2 {
-            continue;
-        }
-
-        if duck_safety[dest].0 != Some(src) {
-            duck_safety[dest] = (Some(src), pos.board().king_capture_blocks_after(mv));
-        }
-        let safe = duck_safety[dest].1;
-
-        move_counts[src][dest] += 1;
-        duck_counts[duck] += 1;
-
+        legal_moves += 1;
         pos.make_move(mv);
 
-        // Duck or Die Pruning
-        let score = if !safe.has(mv.duck()) && pos.board().hmc() < 100 && !pos.repetition(ply + 1) {
-            // Clear the previous child's continuation because this move skips recursive search.
-            thread.stack[ply + 1].pv.clear();
-            thread.stack[ply + 1].mv = None;
-            Score::mated(ply + 2)
-        } else {
-            -qsearch::<Node>(pos, thread, shared, -beta, -alpha, ply + 1)
-        };
+        let score = -qsearch::<Node>(pos, thread, shared, -beta, -alpha, ply + 1);
 
         pos.unmake_move();
 
         if thread.stop {
             thread.move_stack.pop_ply();
             return Score::ZERO;
-        }
-
-        // Duck Refutations
-        if let Some(reply) = thread.stack[ply + 1].mv {
-            let refuted = !(between(reply.src(), reply.dest()) | reply.dest() | reply.duck());
-            duck_refutations[dest] |= refuted;
         }
 
         if score > best_score {
@@ -1093,6 +887,10 @@ fn qsearch<Node: NodeType>(
     }
 
     thread.move_stack.pop_ply();
+
+    if in_check && legal_moves == 0 {
+        return Score::mated(ply);
+    }
 
     if !best_score.is_mate() && best_score >= beta {
         best_score = Score(Params::lerp(beta.0, best_score.0, Params::asp_beta_lerp()));

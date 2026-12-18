@@ -1,8 +1,7 @@
 use crate::board::Board;
 use crate::common::{Color, Move, MoveFlag, Piece, Rank, Square};
 use crate::nnue::{
-    Accumulator, DuckFeature, FeatureUpdates, HM, L1, NET, PieceFeature, feed_forward,
-    should_mirror,
+    Accumulator, FeatureUpdates, HM, NET, PieceFeature, feed_forward, should_mirror,
 };
 use crate::score::Score;
 use crate::search::MAX_PLY;
@@ -42,19 +41,12 @@ impl Nnue {
     pub fn eval(&self, board: &Board) -> Score {
         let hmc = usize::from(board.hmc()).min(100);
         let bucket = if hmc <= 5 { 0 } else { hmc.div_ceil(10) };
-        let weights = &NET.l0w[832 + bucket];
-        let duck = |perspective| {
-            board.duck().map_or(&[0; L1], |sq| {
-                &NET.l0w[DuckFeature(sq).to_index(board.king(perspective), perspective)]
-            })
-        };
+        let weights = &NET.l0w[768 + bucket];
         let values = &self.stack[self.cursor].values;
         Score(feed_forward(
             &values[board.stm()],
             &values[!board.stm()],
             weights,
-            duck(board.stm()),
-            duck(!board.stm()),
         ))
         .clamp_mate()
     }
@@ -118,9 +110,6 @@ impl Nnue {
             .expect("Nnue::make_move(): Empty source square");
         let stm = board.stm();
 
-        //updates.duck_add = Some(DuckFeature(mv.duck()));
-        //updates.duck_sub = board.duck().map(DuckFeature);
-
         if let Some(dir) = flag.castling_dir() {
             let rank = Rank::First.relative_to(board.stm());
             let king_dest = Square::new(dir.king_dest(), rank);
@@ -157,20 +146,6 @@ impl Nnue {
         if piece == Piece::King && (HM && should_mirror(src) != should_mirror(dest)) {
             self.stack[self.cursor].needs_refresh[stm] = true;
         }
-    }
-
-    #[inline]
-    pub fn make_null_move(&mut self, _board: &Board, _new_duck: Option<Square>) {
-        /*let updates = FeatureUpdates {
-            duck_add: new_duck.map(DuckFeature),
-            duck_sub: board.duck().map(DuckFeature),
-            ..Default::default()
-        };
-
-        self.stack[self.cursor].updates = updates;
-        self.cursor += 1;
-        self.stack[self.cursor].dirty = enum_map! { _ => true };
-        self.stack[self.cursor].needs_refresh = self.stack[self.cursor - 1].needs_refresh;*/
     }
 
     #[inline]

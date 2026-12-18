@@ -39,9 +39,7 @@ pub fn setwise_pawn_attacks(pawns: Bitboard, color: Color) -> Bitboard {
         Color::White => {
             pawns.shift::<NorthEast>(color.signum()) | pawns.shift::<NorthWest>(color.signum())
         }
-        Color::Black => {
-            pawns.shift::<SouthEast>(color.signum()) | pawns.shift::<SouthWest>(color.signum())
-        }
+        Color::Black => pawns.shift::<SouthEast>(1) | pawns.shift::<SouthWest>(1),
     }
 }
 

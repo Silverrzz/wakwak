@@ -1,7 +1,7 @@
 use super::config::{Range, Source, SourceKind};
 use super::{Result, ensure};
 use crate::board::{Board, CastlingDirection, SplitMix64};
-use crate::common::{Move, Piece, Square};
+use crate::common::{Move, Piece};
 use crate::position::Position;
 use crate::util::Abort;
 
@@ -50,23 +50,15 @@ pub fn board(fen: &str) -> Result<Board> {
 }
 
 fn parse_san_move(board: &Board, token: &str) -> Result<Move> {
-    for dumb in [false, true] {
-        if let Some(mv) = Move::parse(board, dumb, token)
-            && board.any_moves(|moves| moves.has(mv))
-        {
-            return Ok(mv);
-        }
+    if let Some(mv) = Move::parse(board, token)
+        && board.is_legal(mv)
+    {
+        return Ok(mv);
     }
     let token = token
         .trim_end_matches(['+', '#', '!', '?'])
         .replace('0', "O");
-    let (san, duck) = token
-        .rsplit_once('@')
-        .map_or((token.as_str(), None), |(san, duck)| (san, Some(duck)));
-    let duck = duck
-        .map(str::parse::<Square>)
-        .transpose()
-        .map_err(|_| "invalid duck square")?;
+    let san = token.as_str();
     let (body, promotion) = san
         .split_once('=')
         .map_or((san, None), |(body, piece)| (body, Some(piece)));
@@ -84,15 +76,7 @@ fn parse_san_move(board: &Board, token: &str) -> Result<Move> {
         .unwrap_or(Piece::Pawn);
     let mut found = Vec::new();
     board.gen_all_moves(|moves| {
-        let Some(mv) = moves
-            .iter()
-            .find(|mv| duck.is_none_or(|duck| mv.duck() == duck))
-        else {
-            return Abort::No;
-        };
-        if duck.is_none() && board.piece_on(mv.dest()) != Some(Piece::King) {
-            return Abort::No;
-        }
+        let mv = moves;
         let matches = if body == "O-O" || body == "O-O-O" {
             mv.flag()
                 .castling_dir()
@@ -136,12 +120,12 @@ pub fn san(board: &Board, mv: Move) -> String {
             result.push(char::from(piece).to_ascii_uppercase());
             let mut alternatives = Vec::new();
             board.gen_all_moves(|moves| {
-                if moves.src != mv.src()
-                    && moves.dest == mv.dest()
-                    && board.piece_on(moves.src) == Some(piece)
-                    && moves.is_nonempty()
+                if moves.src() != mv.src()
+                    && moves.dest() == mv.dest()
+                    && board.piece_on(moves.src()) == Some(piece)
+                    && true
                 {
-                    alternatives.push(moves.src);
+                    alternatives.push(moves.src());
                 }
                 Abort::No
             });
@@ -166,7 +150,7 @@ pub fn san(board: &Board, mv: Move) -> String {
             result.push(char::from(piece).to_ascii_uppercase());
         }
     }
-    format!("{result}@{}", mv.duck())
+    result
 }
 
 fn pgn(text: &str, label: &str) -> Result<Vec<Seed>> {

@@ -99,14 +99,6 @@ pub enum Policy {
     Mixed,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum Grouping {
-    #[default]
-    Turn,
-    Piece,
-}
-
 settings! {
     Walk {
         plies: Range<usize> = Range { min: 12, max: 24 },
@@ -116,7 +108,6 @@ settings! {
         random_probability: f64 = 0.15,
         max_loss_cp: i32 = 80,
         temperature_cp: f64 = 30.0,
-        duck_sampling: Grouping = Grouping::Piece,
     }
 }
 

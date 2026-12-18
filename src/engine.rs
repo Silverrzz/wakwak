@@ -61,12 +61,7 @@ impl Engine {
 
     #[inline]
     pub fn handle_input(&mut self, input: &str) -> Abort {
-        let cmd = match UciCommand::parse(
-            input,
-            self.position.board(),
-            self.options.dumb_interface,
-            self.options.frc,
-        ) {
+        let cmd = match UciCommand::parse(input, self.position.board(), self.options.frc) {
             Ok(cmd) => cmd,
             Err(e) => {
                 eprintln!("info string {e}");
@@ -147,14 +142,12 @@ impl Engine {
         println!("option name MoveOverhead type spin default {DEFAULT_OVERHEAD} min 0 max 5000");
         println!("option name Minimal type check default false");
         println!("option name SoftTarget type check default false");
-        println!("option name UseDumbInterface type check default true");
         println!("option name MultiPV type spin default 1 min 1 max 16384");
         println!("option name Strength type spin default 20 min -20 max 20");
         println!("option name Contempt type spin default 0 min 0 max 200");
         println!("option name UCI_Chess960 type check default false");
         println!("option name UCI_ShowWDL type check default false");
         println!("option name ScoreNormalisation type check default true");
-        println!("option name UCI_Variant type combo default duck var duck");
         println!("uciok");
     }
 
@@ -226,31 +219,27 @@ impl Engine {
         let mut total_nodes = 0;
 
         self.position.board().gen_all_moves(|moves| {
-            for mv in moves {
-                let mut board = *self.position.board();
-                board.make_move(mv);
+            let mv = moves;
+            let mut board = *self.position.board();
+            board.make_move(mv);
 
-                let start = Instant::now();
-                let nodes = if bulk {
-                    board.perft::<true>(depth - 1)
-                } else {
-                    board.perft::<false>(depth - 1)
-                };
+            let start = Instant::now();
+            let nodes = if bulk {
+                board.perft::<true>(depth - 1)
+            } else {
+                board.perft::<false>(depth - 1)
+            };
 
-                total_time += start.elapsed();
-                total_nodes += nodes;
+            total_time += start.elapsed();
+            total_nodes += nodes;
 
-                perft_data.push((mv, nodes));
-            }
+            perft_data.push((mv, nodes));
 
             Abort::No
         });
 
         for (mv, nodes) in perft_data {
-            println!(
-                "{:<5}: {nodes}",
-                mv.display(self.options.dumb_interface, self.options.frc)
-            );
+            println!("{:<5}: {nodes}", mv.display(self.options.frc));
         }
 
         let nps = (total_nodes as f64 / total_time.as_secs_f64()) as u64;
@@ -359,18 +348,7 @@ impl Engine {
                 self.options.soft_target = value;
                 println!("info string Set SoftTarget to {value}");
             }
-            "usedumbinterface" => {
-                let value = match value.parse::<bool>() {
-                    Ok(value) => value,
-                    Err(e) => {
-                        eprintln!("info string {:?}", UciParseError::InvalidBoolean(e));
-                        return;
-                    }
-                };
 
-                self.options.dumb_interface = value;
-                println!("info string Set UseDumbInterface to {value}");
-            }
             "strength" => {
                 let value = match value.parse::<i32>() {
                     Ok(-21) => -21,
@@ -430,18 +408,7 @@ impl Engine {
                 self.options.normalise_score = value;
                 println!("info string Set ScoreNormalisation to {value}");
             }
-            "uci_variant" => {
-                let variant = match value.as_str() {
-                    "duck" => Variant::Duck,
-                    _ => {
-                        eprintln!("info string Invalid UCI_Variant: `{value}` (expected duck)");
-                        return;
-                    }
-                };
 
-                self.options.variant = variant;
-                println!("info string Set UCI_Variant to {value}");
-            }
             #[cfg(feature = "tune")]
             name if Params::is_weight(name) => Params::set_param(name, value),
             _ => eprintln!("info string Unknown Option: `{name}`"),
@@ -477,18 +444,11 @@ pub struct EngineOptions {
     pub overhead: u64,
     pub minimal: bool,
     pub soft_target: bool,
-    pub dumb_interface: bool,
     pub multipv: usize,
     pub strength: i8,
     pub frc: bool,
     pub show_wdl: bool,
     pub normalise_score: bool,
-    pub variant: Variant,
-}
-
-#[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub enum Variant {
-    Duck,
 }
 
 impl Default for EngineOptions {
@@ -499,13 +459,11 @@ impl Default for EngineOptions {
             overhead: DEFAULT_OVERHEAD,
             minimal: false,
             soft_target: false,
-            dumb_interface: true,
             multipv: 1,
             strength: 20,
             frc: false,
             show_wdl: false,
             normalise_score: true,
-            variant: Variant::Duck,
         }
     }
 }

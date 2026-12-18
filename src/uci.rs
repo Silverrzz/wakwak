@@ -61,12 +61,7 @@ pub enum UciCommand {
 
 impl UciCommand {
     #[inline]
-    pub fn parse(
-        input: &str,
-        board: &Board,
-        dumb_interface: bool,
-        frc: bool,
-    ) -> Result<UciCommand, UciParseError> {
+    pub fn parse(input: &str, board: &Board, frc: bool) -> Result<UciCommand, UciParseError> {
         use UciCommand::*;
         use UciParseError::*;
 
@@ -111,8 +106,8 @@ impl UciCommand {
             "stop" => Ok(Stop),
             "quit" | "q" => Ok(Quit),
             "wait" => Ok(Wait),
-            "go" => parse_search_cmd(reader, board, dumb_interface, frc),
-            "position" | "pos" => parse_position_cmd(reader, dumb_interface, frc),
+            "go" => parse_search_cmd(reader, board, frc),
+            "position" | "pos" => parse_position_cmd(reader, frc),
             "setoption" => {
                 if reader.next() != Some("name") {
                     return Err(MissingOptionNameToken);
@@ -199,7 +194,6 @@ fn parse_genfens_cmd(reader: SplitWhitespace) -> Result<UciCommand, UciParseErro
 fn parse_search_cmd(
     reader: SplitWhitespace,
     board: &Board,
-    dumb_interface: bool,
     frc: bool,
 ) -> Result<UciCommand, UciParseError> {
     use SearchLimit::*;
@@ -245,16 +239,17 @@ fn parse_search_cmd(
                     )
                 }) {
                     if token.contains('*') {
-                        let pattern = MovePattern::parse(token, dumb_interface)
+                        let pattern = MovePattern::parse(token)
                             .ok_or_else(|| InvalidMove(token.to_string()))?;
                         board.gen_all_moves(|group| {
-                            moves.extend(group.iter().filter(|&mv| pattern.matches(mv, frc)));
+                            moves
+                                .extend([group].into_iter().filter(|&mv| pattern.matches(mv, frc)));
                             crate::util::Abort::No
                         });
                         continue;
                     }
-                    let mv = Move::parse(board, dumb_interface, token)
-                        .filter(|&mv| board.any_moves(|moves| moves.has(mv)))
+                    let mv = Move::parse(board, token)
+                        .filter(|&mv| board.any_moves(|moves| moves == mv))
                         .ok_or_else(|| InvalidMove(token.to_string()))?;
                     moves.push(mv);
                 }
@@ -278,7 +273,7 @@ fn parse_search_cmd(
     let root_moves = if searchmoves.is_some() || !excludemoves.is_empty() {
         let mut root_moves = Vec::new();
         board.gen_all_moves(|moves| {
-            root_moves.extend(moves.iter().filter(|mv| {
+            root_moves.extend([moves].into_iter().filter(|mv| {
                 searchmoves.as_ref().is_none_or(|moves| moves.contains(mv))
                     && !excludemoves.contains(mv)
             }));
@@ -291,11 +286,7 @@ fn parse_search_cmd(
     Ok(Search { limits, root_moves })
 }
 
-fn parse_position_cmd(
-    mut reader: SplitWhitespace,
-    dumb_interface: bool,
-    frc: bool,
-) -> Result<UciCommand, UciParseError> {
+fn parse_position_cmd(mut reader: SplitWhitespace, frc: bool) -> Result<UciCommand, UciParseError> {
     use UciCommand::*;
     use UciParseError::*;
 
@@ -352,10 +343,10 @@ fn parse_position_cmd(
     let mut moves = Vec::new();
 
     for token in reader {
-        let mv = Move::parse(&current, dumb_interface, token.trim())
-            .ok_or_else(|| InvalidMove(token.to_string()))?;
+        let mv =
+            Move::parse(&current, token.trim()).ok_or_else(|| InvalidMove(token.to_string()))?;
 
-        if !current.any_moves(|moves| moves.has(mv)) {
+        if !current.any_moves(|moves| moves == mv) {
             return Err(InvalidMove(token.to_string()));
         }
 

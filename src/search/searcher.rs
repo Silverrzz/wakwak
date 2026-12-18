@@ -305,10 +305,7 @@ impl SharedData {
         let mut root_moves = self.root_moves.write().unwrap();
         root_moves.clear();
         position.board().gen_all_moves(|moves| {
-            moves
-                .iter()
-                .map(RootMove::new)
-                .for_each(|root_move| root_moves.push(root_move));
+            root_moves.push(RootMove::new(moves));
             Abort::No
         });
     }

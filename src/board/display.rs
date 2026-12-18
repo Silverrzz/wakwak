@@ -24,8 +24,6 @@ impl Board {
                     } else {
                         print!(" {}", String::from(piece).bright_blue());
                     }
-                } else if self.duck == Some(sq) {
-                    print!(" {}", String::from("D").bright_yellow());
                 } else {
                     print!("  ");
                 }

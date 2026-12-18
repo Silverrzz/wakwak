@@ -15,7 +15,7 @@ impl PrincipalVariation {
     pub fn display(&self, options: EngineOptions) -> String {
         let mut f = String::new();
         for mv in self.moves.iter() {
-            write!(f, "{} ", mv.display(options.dumb_interface, options.frc)).unwrap();
+            write!(f, "{} ", mv.display(options.frc)).unwrap();
         }
 
         f

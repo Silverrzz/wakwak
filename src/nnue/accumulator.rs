@@ -1,5 +1,5 @@
 use crate::board::Board;
-use crate::common::{Bitboard, Color, Square};
+use crate::common::{Color, Square};
 use crate::nnue::{FeatureUpdates, INPUT, L1, NET, PieceFeature};
 use arrayvec::ArrayVec;
 use enum_map::{EnumMap, enum_map};
@@ -55,15 +55,11 @@ impl Accumulator {
         let king = board.king(perspective);
         let mut adds: ArrayVec<usize, 33> = ArrayVec::new();
 
-        for sq in board.occupied() ^ board.duck().map_or(Bitboard::EMPTY, Square::bitboard) {
+        for sq in board.occupied() {
             let piece = board.piece_on(sq).unwrap();
             let color = board.color_on(sq).unwrap();
             adds.push(PieceFeature::new(piece, color, sq).to_index(king, perspective));
         }
-
-        /*if let Some(sq) = board.duck() {
-            adds.push(DuckFeature(sq).to_index(king, perspective));
-        }*/
 
         let weights = &NET.l0w;
         let (chunks, rem) = adds.as_chunks();

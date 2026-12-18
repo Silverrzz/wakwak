@@ -43,7 +43,7 @@ pub const _Q1: i16 = 128;
 pub const Q: i32 = 64;
 pub const EVAL_SCALE: i64 = 400;
 
-pub const INPUT: usize = 843;
+pub const INPUT: usize = 779;
 pub const L1: usize = 1536;
 pub const L2: usize = 16;
 pub const L3: usize = 32;

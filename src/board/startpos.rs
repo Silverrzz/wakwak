@@ -116,7 +116,6 @@ impl Board {
             mailbox: Default::default(),
             castling_rights: Default::default(),
             en_passant: None,
-            duck: None,
             hash: 0,
             pawn_hash: 0,
             minor_hash: 0,

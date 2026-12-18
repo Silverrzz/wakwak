@@ -60,7 +60,7 @@ fn random_opening(rng: &mut SplitMix64, dfrc: bool, plies: u16) -> Option<Positi
         }
         moves.clear();
         position.board().gen_all_moves(|group| {
-            moves.extend(group);
+            moves.push(group);
             Abort::No
         });
         position.make_move(moves[(rng.next() % moves.len() as u64) as usize]);
